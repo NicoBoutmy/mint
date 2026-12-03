@@ -235,3 +235,75 @@ own but break together.
 The pull request's final diff is empty (the wrong test was added, then removed).
 The docs-only filter treats "no changed files" as code and runs everything, which
 is the safe default.
+
+## Phase 2d: an end-to-end test in a real browser (how much slower?)
+
+**What it does:** `test/e2e/reader.spec.mjs` (Playwright) builds a temporary copy
+of the extension, loads it into real Chromium, opens the fixture article and
+opens the reader. It then checks the title, reading time, body text, that the
+sponsored box is gone, that the page behind can't scroll, and that the overlay
+covers the whole window. That last check needs real layout, which jsdom in the
+unit tests doesn't have. It runs as a separate job,
+`End-to-end (Playwright, Chromium)`, in parallel with the required check, and is
+**not required** for merging.
+
+**Its limit, stated plainly:** automation can't click the toolbar icon or press
+Alt+Shift+R. Those are browser UI, and they are what grants `activeTab`. So the
+test copy (never the shipped `manifest.json`) gets a host permission for the
+test page's address only, and the test runs the same injection that the click
+handler in `background.js` runs. The click itself stays untested and is checked
+by hand before a release.
+
+**No network:** Playwright intercepts every request. The page and its image come
+from local files, and anything else is aborted.
+
+**What it caught that unit tests can't:** with `sanitize.js` temporarily removed
+from `READER_FILES` in `background.js`, the e2e test failed (no reader title),
+while all 17 unit tests still passed: they keep their own copy of the script
+list. The e2e test reads the list from the real service worker.
+
+### How much slower
+
+| Run | e2e job | of which: install Chromium | the test itself | main check (same run) |
+|---|---|---|---|---|
+| `47223811014` (first) | 86 s | 65 s | 4 s | 10 s |
+| `47224693576` attempt 1, `--no-shell` | 49 s | 22 s | 3 s | 23 s |
+| `47224693576` attempt 2 | 49 s | 25 s | 4 s | 22 s |
+| `47224693576` attempt 3 | 26 s | 15 s | 2 s | 18 s |
+
+- **The test itself takes 2–4 s. Setting up the browser is the expensive
+  part.** On the first run, three quarters of the job was installing Chromium.
+- The first run's install log broke down as about 32 s of Linux libraries (via
+  `apt`), 18 s downloading Chromium, and **14 s downloading a second browser
+  build, the "headless shell", which this test can't use** (it can't load
+  extensions). `--no-shell` removed it: the job average went from 86 s to 41 s
+  over the next three runs.
+- The jobs run in parallel, so the whole run now takes about as long as the e2e
+  job: roughly 2× the old pipeline, down from 3–4×.
+
+**Browser caching: tried on paper, not added.** Caching `~/.cache/ms-playwright`
+could save the ~15–20 s Chromium download, but restoring ~170 MB from the cache
+also takes several seconds, and the `apt` libraries (the biggest part) can't be
+cached that way. Playwright's own documentation advises against caching
+browsers for this reason. Removing a download we didn't need was worth more
+than caching one we do.
+
+### Flakiness
+
+None observed: 25 local runs (20 of them back to back, each in a fresh browser)
+and 4 CI runs, all passed. The test was written to avoid the usual causes:
+
+- **Startup races:** it waits for the extension's service worker to exist
+  instead of assuming it's ready.
+- **Timing:** it uses Playwright's auto-waiting assertions (`toHaveTitle`,
+  `toHaveCount`), which retry until true or a timeout, never fixed `sleep`s.
+- **Shared state:** a unique page address per test, and the page is closed
+  afterwards. Probing showed the first version would have picked the wrong tab
+  as soon as a second test was added to the file; fixed before it could flake.
+- **The network:** none is used.
+- **`retries: 0`:** a test that passes on the second try still has a bug, in
+  the test or in the product. Automatic retries hide it.
+
+On failure, CI uploads a Playwright trace (screenshots, DOM, console at each
+step) as the `e2e-results` artifact, so an intermittent failure can be
+diagnosed from that run alone.
