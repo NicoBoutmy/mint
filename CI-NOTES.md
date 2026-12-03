@@ -59,4 +59,27 @@ every push to `main`.
 
 ### Run times
 
-_To be filled in from the first real runs._
+First run, [PR #4](https://github.com/NicoBoutmy/mint/pull/4), run
+`47211881547`, 2026-12-03, `ubuntu-24.04` GitHub-hosted runner, no cache.
+Result: **passed first time**. GitHub reports step times in whole seconds,
+so steps under 1 s show as 0.
+
+| Phase | Time |
+|---|---|
+| Waiting for a runner (queued) | 3 s |
+| Set up job + checkout | 2 s |
+| Set up Node.js | 3 s |
+| Install dependencies (`npm ci`, no cache) | 3 s |
+| Lint + validate | under 1 s |
+| Unit tests | 2 s |
+| Build zip + upload artifact | 1 s |
+| **Job total (start to finish, as GitHub reports it)** | **21 s** |
+| **Run total (created to completed)** | **25 s** |
+
+The steps add up to about 12 s; the remaining ~9 s of the job is GitHub's own
+teardown after the last step. Artifact: `mint-extension-zip`, 57,208 bytes,
+expires after 14 days.
+
+Takeaway: for a project this small, the fixed costs (getting a machine,
+installing Node) are as large as the actual work. Installing dependencies took
+3 s, so caching will have little to win here; Phase 2a measures that.
