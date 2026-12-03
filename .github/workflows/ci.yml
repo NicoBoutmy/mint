@@ -12,8 +12,19 @@ on:
 permissions:
   contents: read
 
+# One run at a time per pull request: a new push cancels the run for the
+# now-outdated commit. Pushes to main are never cancelled, so every commit
+# on main gets a complete result.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   ci:
+    # This job name is the check the merge gate will require. It must report
+    # on every pull request, so docs-only changes skip the steps below
+    # instead of skipping the whole workflow (a skipped workflow never
+    # reports, and a required check that never reports blocks the merge).
     name: Lint, test and package
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -24,8 +35,33 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false # don't leave the token in .git/config
+          # On pull requests GitHub checks out a test merge of the branch
+          # into main. Its first parent is main, so with 2 commits of
+          # history, HEAD^1..HEAD is exactly what the pull request changes.
+          fetch-depth: 2
+
+      - name: Detect docs-only change
+        id: changes
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          # Main is always fully checked. Pull requests skip the expensive
+          # steps when every changed file is a top-level Markdown document
+          # (README.md, CI-NOTES.md...). Not vendor/README.md: it holds the
+          # Readability hash that the validate step checks.
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"; echo "Push to main: full run."; exit 0
+          fi
+          changed=$(git diff --name-only HEAD^1 HEAD)
+          echo "Files changed by this pull request:"; echo "$changed" | sed 's/^/  /'
+          if echo "$changed" | grep -qvE '^[^/]+\.md$'; then
+            echo "code=true" >> "$GITHUB_OUTPUT"; echo "Code changed: full run."
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"; echo "Docs only: skipping lint, tests and build."
+          fi
 
       - name: Set up Node.js
+        if: steps.changes.outputs.code == 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
@@ -35,21 +71,27 @@ jobs:
           cache: npm
 
       - name: Install dependencies
+        if: steps.changes.outputs.code == 'true'
         run: npm ci
 
       - name: Lint (ESLint)
+        if: steps.changes.outputs.code == 'true'
         run: npm run lint
 
       - name: Validate manifest.json and vendored Readability
+        if: steps.changes.outputs.code == 'true'
         run: npm run validate
 
       - name: Unit tests
+        if: steps.changes.outputs.code == 'true'
         run: npm test
 
       - name: Build extension zip (includes contrast check)
+        if: steps.changes.outputs.code == 'true'
         run: npm run package
 
       - name: Upload zip as workflow artifact
+        if: steps.changes.outputs.code == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mint-extension-zip
