@@ -195,3 +195,43 @@ same filter would save almost all of it.
   repo the same minutes would count against the plan's monthly allowance. Larger
   runners, macOS runners and artifact/cache storage beyond the free tier cost
   money even on public repos.
+
+## Phase 2c: merge gate (can broken code reach `main`?)
+
+Until now, passing CI was a convention: nothing stopped a direct push to `main`
+or a merge with a red check. GitHub showed a "main isn't protected" warning.
+
+**The ruleset** (created by hand in Settings → Rules → Rulesets, then read back
+through the API to confirm), named `Protect main`, active on the default branch:
+
+| Rule | Effect |
+|---|---|
+| Restrict deletions | `main` can't be deleted |
+| Block force pushes | `main`'s history can't be rewritten |
+| Require a pull request, 0 approvals | Every change goes through a pull request. 0 approvals because a solo maintainer can't approve their own pull request; a team would set 1 or more |
+| Require status check `Lint, test and package` (from GitHub Actions) | A pull request can only merge once that check has passed on its latest commit |
+| Bypass list: empty | The rules apply to the repo owner too |
+
+"Require branches to be up to date" was left off: on a one-person repo it only
+adds re-runs. On a busy team repo it stops two pull requests that pass on their
+own but break together.
+
+**The test**, on [PR #8](https://github.com/NicoBoutmy/mint/pull/8):
+
+1. PR #6 merged through the gate first (check passed, merge allowed).
+2. PR #8 added a test with a deliberately wrong expectation (maximum font size
+   30; the real maximum is 28). Run `47220648795` failed at "Unit tests":
+   `Expected values to be strictly equal: actual: 28, expected: 30`. Build and
+   upload were skipped, so no package came out of broken code.
+3. GitHub marked the pull request `BLOCKED`. Trying to merge it from the command
+   line was refused: *"the base branch policy prohibits the merge."*
+4. A second commit removed the wrong test. Trying to merge right after pushing
+   was **refused again**: the new commit's check hadn't finished. The gate always
+   looks at the *latest* commit, so a green result from an older commit can't be
+   reused.
+5. Run `47221556235` passed (17 tests, all 13 steps succeeded), the pull request
+   became `CLEAN`, and the merge went through.
+
+The pull request's final diff is empty (the wrong test was added, then removed).
+The docs-only filter treats "no changed files" as code and runs everything, which
+is the safe default.
