@@ -83,3 +83,55 @@ expires after 14 days.
 Takeaway: for a project this small, the fixed costs (getting a machine,
 installing Node) are as large as the actual work. Installing dependencies took
 3 s, so caching will have little to win here; Phase 2a measures that.
+
+## Phase 2a: caching (is the pipeline slow?)
+
+**Change:** `actions/setup-node` with `cache: npm`. It saves npm's download
+folder (`~/.npm`, about 6 MB here) to GitHub's cache storage at the end of a run,
+under a key built from a hash of `package-lock.json`. The next run with the same
+lock file restores it, so `npm ci` doesn't have to download packages again.
+Changing any dependency changes the hash, so a stale cache is never used.
+
+**Method:** 3 cold runs before caching existed. 1 run with caching turned on but
+nothing cached yet (a "miss": it builds and saves the cache). Then the same
+commit re-run 3 times (cache "hit": logs say `Cache restored successfully`).
+Times in seconds, as GitHub reports them (whole seconds).
+
+| Run | Cache | Set up Node.js | npm ci | Job | Whole run |
+|---|---|---|---|---|---|
+| `47211881547` (PR #4) | off | 3 | 3 | 21 | 25 |
+| `47212037002` (PR #4) | off | 5 | 4 | 26 | 30 |
+| `47215923707` (main) | off | 6 | 4 | 28 | 31 |
+| `47216091120` attempt 1 (PR #5) | miss, then saved | 0 | 2 | 13 | 17 |
+| `47216091120` attempt 2 | hit | 7 | 3 | 26 | 34 |
+| `47216091120` attempt 3 | hit | 5 | 3 | 18 | 25 |
+| `47216091120` attempt 4 | hit | 7 | 3 | 26 | 33 |
+
+Averages: **cold 29 s** per run; **warm 31 s** per run. The fastest run of all
+(17 s) was the cache miss.
+
+**Result: caching did not make this pipeline faster.** Why:
+
+- There is almost nothing to download: 4 development packages, a few MB. `npm ci`
+  took 2–4 s with or without the cache.
+- Restoring the cache is not free. Log timestamps show the restore itself took
+  about 2 s, about the same as downloading the packages directly.
+- Node is not what's slow either: GitHub's Ubuntu image already has Node 26
+  installed (`Found in cache @ /opt/hostedtoolcache/node/26.13.1`), with or
+  without our cache.
+- **Run-to-run noise is bigger than any saving.** The same commit, re-run with an
+  identical setup, took 25–34 s. "Set up Node.js" alone varied from 0 to 7 s.
+  Shared virtual machines simply vary. One run is not a measurement; compare
+  averages of several.
+
+**When caching does matter:** projects with hundreds of dependencies (a typical
+web app's `npm ci` takes 30–90 s cold), compiled languages (Rust, Java, C++
+builds) and large downloads such as browser binaries. That last one will be
+relevant for Playwright in Phase 2d.
+
+**Other things learned about caches:**
+- A pull request's cache is only visible to that pull request's branch, while a
+  cache saved on `main` is visible to every branch. So a malicious pull request
+  can't plant a poisoned cache that `main` later uses.
+- Caches count against a 10 GB per-repo limit and are evicted after 7 days
+  unused. They are listed under the repo's Actions tab → Caches.
