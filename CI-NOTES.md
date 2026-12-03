@@ -175,6 +175,15 @@ differently, so a code change looked docs-only. In plain bash (what the runner
 uses) all six test cases came out right. Lesson: test scripts in the same shell
 CI uses.
 
+Test on [PR #7](https://github.com/NicoBoutmy/mint/pull/7), which changed only
+this file. Run `47217471375`: the check reported **success**, the log says
+`Docs only: skipping lint, tests and build.`, and the seven work steps show as
+skipped. Job time **10 s**, whole run 15 s, against 12 s for the full job in
+run `47217319674` a few minutes earlier. The saving is small because the work
+itself is small here. Most of a run is getting a machine and checking out the
+code, which no filter can skip. In a pipeline with a 10-minute test suite, the
+same filter would save almost all of it.
+
 **Where to see usage and cost:**
 - Per run: the run's summary page has a **Usage** link with each job's run time
   and its *billable* time.
