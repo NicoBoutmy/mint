@@ -135,3 +135,54 @@ relevant for Playwright in Phase 2d.
   can't plant a poisoned cache that `main` later uses.
 - Caches count against a 10 GB per-repo limit and are evicted after 7 days
   unused. They are listed under the repo's Actions tab → Caches.
+
+## Phase 2b: cost controls (is the pipeline expensive?)
+
+Two changes, both about not doing work nobody needs.
+
+**1. Cancel outdated runs.** A `concurrency` rule groups runs by pull request.
+When a new commit is pushed, the run for the previous commit is cancelled,
+because its result no longer matters. Pushes to `main` are never cancelled:
+every commit on `main` should have a complete result.
+
+Test on [PR #6](https://github.com/NicoBoutmy/mint/pull/6): three pushes 10 s
+and 7 s apart.
+
+| Run | Commit | Result | Time used before stopping |
+|---|---|---|---|
+| `47217269894` | 1st push | cancelled | 11 s (4 steps done) |
+| `47217299448` | 2nd push | cancelled | 2 s (no steps done) |
+| `47217319674` | 3rd push | passed | 12 s |
+
+Without the rule, all three would have run to completion, about 3× the work for
+one useful result.
+
+**2. Skip the work on docs-only changes.** The obvious tool is a `paths-ignore`
+filter on the workflow, but that has a trap: a skipped workflow never reports a
+status, and once the check is required (Phase 2c), a pull request waiting for a
+check that never arrives can't be merged. So the workflow always runs, and its
+first step lists the files the pull request changed:
+
+- **Only top-level Markdown files** (README.md, CI-NOTES.md, CLAUDE.md): the job
+  skips install, lint, tests and build, and reports success.
+- **Anything else:** full run. That includes `vendor/README.md`, which holds the
+  Readability hash the validate step checks, so it isn't "just docs". Pushes to
+  `main` always get a full run.
+
+Testing the filter before trusting it caught a problem, but in my local shell
+rather than the workflow: `grep` there was a wrapper function that treated `-q`
+differently, so a code change looked docs-only. In plain bash (what the runner
+uses) all six test cases came out right. Lesson: test scripts in the same shell
+CI uses.
+
+**Where to see usage and cost:**
+- Per run: the run's summary page has a **Usage** link with each job's run time
+  and its *billable* time.
+- Per account: your profile picture → **Settings** → **Billing and licensing** →
+  **Usage**, filterable by product (Actions) and repository.
+- For this repo every run so far reports **0 ms billable**
+  (`run_duration_ms: 16000`, `billable total_ms: 0` for run `47217319674`):
+  standard GitHub-hosted runners are free for public repositories. On a private
+  repo the same minutes would count against the plan's monthly allowance. Larger
+  runners, macOS runners and artifact/cache storage beyond the free tier cost
+  money even on public repos.
