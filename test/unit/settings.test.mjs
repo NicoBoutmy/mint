@@ -32,3 +32,8 @@ test("font size is clamped and rounded", () => {
   assert.equal(S.validate({ fontSize: "21.6" }).fontSize, 22);
   assert.equal(S.validate({ fontSize: "big" }).fontSize, S.DEFAULTS.fontSize);
 });
+
+// DELIBERATELY WRONG (merge-gate demo): the real maximum font size is 28.
+test("font size can go up to 30 (deliberately wrong expectation)", () => {
+  assert.equal(S.validate({ fontSize: 30 }).fontSize, 30);
+});
