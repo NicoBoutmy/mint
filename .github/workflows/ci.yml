@@ -1,0 +1,55 @@
+# CI: lint, validate, test and package the extension on every pull request
+# and every push to main. See CI-NOTES.md for what each part does and why.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Least privilege: this workflow only needs to read the code. GitHub's
+# default token can do more than that, so ask for read-only explicitly.
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: Lint, test and package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # Every action is pinned to a full commit SHA (tags can be moved;
+      # SHAs can't). The comment says which release that SHA is.
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # don't leave the token in .git/config
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false # no cache yet: Phase 2a measures cold vs warm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint (ESLint)
+        run: npm run lint
+
+      - name: Validate manifest.json and vendored Readability
+        run: npm run validate
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Build extension zip (includes contrast check)
+        run: npm run package
+
+      - name: Upload zip as workflow artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mint-extension-zip
+          path: dist/mint-*.zip
+          if-no-files-found: error
+          retention-days: 14

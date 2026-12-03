@@ -1,0 +1,21 @@
+{
+  "name": "mint-reader",
+  "private": true,
+  "description": "Development tooling only (lint, tests). Nothing here ships in the extension zip.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "validate": "node tools/validate_manifest.mjs && node tools/check_vendor_hash.mjs",
+    "test": "node --test test/unit/*.test.mjs",
+    "package": "sh tools/package.sh"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.16.0",
+    "globals": "17.15.0",
+    "jsdom": "31.0.1"
+  }
+}

@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-MINT ("Make It Nice to Read", formerly Hush) is a Manifest V3 reader-view extension for Chromium browsers (min Chromium 110). Plain JavaScript: no build step, no npm, no dependencies apart from the vendored Readability.
+MINT ("Make It Nice to Read", formerly Hush) is a Manifest V3 reader-view extension for Chromium browsers (min Chromium 110). Plain JavaScript: no build step and no runtime dependencies apart from the vendored Readability. `package.json` holds development tools only (ESLint, jsdom); nothing from npm ships in the zip.
 
 ## Commands
 
@@ -12,16 +12,22 @@ python3 tools/check_contrast.py                 # WCAG check of every theme in s
 sh tools/package.sh                             # runs the contrast check, then builds dist/mint-<version>.zip
 sh tools/capture_store_images.sh                # store screenshots and promo tile via headless Chrome (needs the server above)
 shasum -a 256 vendor/Readability.js             # must match the hash in vendor/README.md
+npm ci                                          # dev tools only
+npm run lint                                    # ESLint (vendor/ excluded)
+npm run validate                                # manifest.json rules + Readability.js hash
+npm test                                        # unit tests (node:test + jsdom), test/unit/
 ```
 
-There is no automated test suite. The fixture pages (`test/fixture-article.html`, `test/fixture-nonarticle.html`) load the reader scripts directly, with `test/shim.js` standing in for `chrome.storage` (via localStorage). The shim also forces shadow roots open, and it accepts URL params that preset state for screenshots: `?reader=1&theme=dark&font=charter&size=22&width=wide&spacing=loose&popover=1&scroll=400`.
+CI (`.github/workflows/`) runs the same commands on every pull request and push to `main`; see `CI-NOTES.md`. Actions are pinned to full commit SHAs with the version in a comment, and every workflow sets minimal `permissions:`.
+
+Unit tests in `test/unit/` load the fixture pages into jsdom and inject the reader scripts in `READER_FILES` order (see `test/unit/helpers.mjs`). The fixture pages (`test/fixture-article.html`, `test/fixture-nonarticle.html`) load the reader scripts directly, with `test/shim.js` standing in for `chrome.storage` (via localStorage). The shim also forces shadow roots open, and it accepts URL params that preset state for screenshots: `?reader=1&theme=dark&font=charter&size=22&width=wide&spacing=loose&popover=1&scroll=400`.
 
 To test the real extension: load it unpacked from `chrome://extensions`, click reload on the extension's card after edits, then reload the tab.
 
 ## Architecture
 
 - **No content scripts, no host permissions.** `src/background.js` handles the toolbar icon and the shortcut (`_execute_action`, which grants `activeTab`). It probes the tab for `globalThis.__mint`, injects `READER_FILES` if that is missing, then calls `__mint.toggle()`. If injection fails (chrome:// pages, the Web Store, the PDF viewer), it shows a "–" badge for 2 seconds.
-- **Injection order matters.** `vendor/Readability.js` → `settings.js` → `sanitize.js` → `styles.js` → `reader.js`. The modules are IIFEs that register on a shared namespace, `globalThis.__mintNS` (`NS.settings`, `NS.sanitize`, `NS.styles`), and `reader.js` consumes them. If you add a reader file, update **both** `READER_FILES` in `background.js` **and** the `<script>` tags in both test fixtures.
+- **Injection order matters.** `vendor/Readability.js` → `settings.js` → `sanitize.js` → `styles.js` → `reader.js`. The modules are IIFEs that register on a shared namespace, `globalThis.__mintNS` (`NS.settings`, `NS.sanitize`, `NS.styles`), and `reader.js` consumes them. If you add a reader file, update `READER_FILES` in `background.js`, the `<script>` tags in both test fixtures **and** `SCRIPTS` in `test/unit/helpers.mjs`.
 - **Extraction** (`reader.js`): it clones the document, promotes lazy-loaded image attributes, runs Readability, and rejects anything under 150 words (CJK-aware count). The output is then passed through `sanitize.js`, which parses it in an inert DOMParser document and strips scripts, forms, embeds, event handlers, `style`/`class` and unsafe URLs before display.
 - **Rendering**: the overlay lives in a closed shadow root on a `[data-mint]` host element. The CSS is a JS string in `styles.js`, deliberately, so that there are no `web_accessible_resources`. Themes are CSS custom-property blocks on `.cr-root[data-theme=…]`, and `check_contrast.py` parses these with regexes, so keep that format (6-digit hex values, same selector shape).
 - **Settings** (`settings.js`): `chrome.storage.local` under the key `readerSettings`. Every read goes through `validate()` against the allowed-value lists, and saves are debounced. Adding an option means adding it to those lists, to `DEFAULTS` and to `validate()`.
