@@ -40,4 +40,12 @@ export default [
       globals: { ...globals.node },
     },
   },
+  {
+    // The e2e test passes functions to the browser (service worker and
+    // page), so they use browser and extension globals.
+    files: ["test/e2e/**/*.mjs"],
+    languageOptions: {
+      globals: { ...globals.browser, chrome: "readonly", READER_FILES: "readonly" },
+    },
+  },
 ];
