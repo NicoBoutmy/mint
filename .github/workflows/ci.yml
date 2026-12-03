@@ -120,8 +120,9 @@ jobs:
         if: steps.changes.outputs.code == 'true'
         # The browser version is tied to the Playwright version in
         # package-lock.json. --with-deps also installs the Linux libraries
-        # Chromium needs.
-        run: npx playwright install --with-deps chromium
+        # Chromium needs. --no-shell skips the separate "headless shell"
+        # build: it can't load extensions, so this test never uses it.
+        run: npx playwright install --with-deps --no-shell chromium
 
       - name: End-to-end test
         if: steps.changes.outputs.code == 'true'
