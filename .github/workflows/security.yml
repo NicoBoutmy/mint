@@ -63,8 +63,12 @@ jobs:
         # One scan, saved as JSON, then converted for each audience below.
         run: |
           trivy --version
+          # --include-dev-deps: every npm package here is a development tool,
+          # and Trivy skips those by default, so without it the scan checks
+          # no packages at all. They never ship to users, but they run here.
           trivy fs . \
             --scanners vuln,secret,misconfig \
+            --include-dev-deps \
             --exit-code 0 \
             --format json --output trivy-results.json
 
