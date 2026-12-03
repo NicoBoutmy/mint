@@ -308,3 +308,91 @@ and 4 CI runs, all passed. The test was written to avoid the usual causes:
 On failure, CI uploads a Playwright trace (screenshots, DOM, console at each
 step) as the `e2e-results` artifact, so an intermittent failure can be
 diagnosed from that run alone.
+
+## Phase 2e: security scanning with Trivy
+
+Workflow: `.github/workflows/security.yml`. Runs `trivy fs` with the `vuln`,
+`secret` and `misconfig` scanners on every pull request, every push to `main`,
+and weekly (Monday 06:17 UTC). The weekly run matters because new
+vulnerabilities are published every day: unchanged code can still become
+vulnerable. Results go to the repo's **Security tab → Code scanning**. For now
+it's **report-only**: findings never fail the job.
+
+### Choosing a safe Trivy (advisory GHSA-69fq-xp46-6x23)
+
+In March 2026 attackers used stolen credentials to force-push 76 of 77 version
+tags of `aquasecurity/trivy-action`, and all 7 of `setup-trivy`, to
+credential-stealing malware. They also published a malicious Trivy binary
+(v0.69.4) and two malicious Docker images. Anyone using those tags ran the
+malware on their next CI run. It's the "tags can be moved" risk from Phase 1,
+at scale.
+
+Decisions:
+
+- **No Trivy action at all.** The workflow downloads the Trivy release binary
+  from GitHub and checks it against a SHA-256 written in the workflow
+  (`sha256sum -c`). If the file differs by one byte, the job stops before Trivy
+  runs. No third-party action code runs.
+- **Version v0.76.2**, not the newest v0.77.0. Every release since the attack is
+  marked *immutable* by GitHub (assets can't be changed after publication), and
+  every known Trivy advisory is fixed from v0.72.0 onward. v0.77.0 was 2 days
+  old; v0.76.2 had been out 4 weeks. A cooling-off period gives the community
+  time to spot a compromised release: the March one was caught within hours.
+- **The hash was checked against two sources**, and they matched: GitHub's own
+  digest of the release asset, and Trivy's published checksums file.
+  `bc0fc726…fdbf`.
+- **The SARIF upload** uses `github/codeql-action/upload-sarif`, pinned to the
+  commit behind v4.39.5 (`915412ff…`). Its tag is an "annotated" tag, which
+  points to a tag object rather than straight to code, so the commit underneath
+  is what gets pinned.
+- **Permissions:** the workflow is `contents: read`. The scan job adds only
+  `security-events: write`, which uploading results needs. No secrets. Pull
+  requests from forks can't upload (their token is read-only), so the upload
+  step is skipped for them and the results stay in the log and artifact.
+
+**What isn't pinned:** Trivy downloads its vulnerability database
+(`mirror.gcr.io/aquasec/trivy-db`, 142 MB) and its checks bundle (235 KB) on
+every run. That's data rather than code, and it has to be current to be
+useful.
+
+**Residual risk, stated plainly:** the binary's sigstore signature isn't
+checked in CI. That would need a cosign installer, which is a third-party
+action. The protections are the pinned hash, the immutable release, the
+two-source check and the 4-week cooling-off period.
+
+### What the scans found
+
+| Run | Change | Packages checked | Vulns | Secrets | Misconfig | Job |
+|---|---|---|---|---|---|---|
+| `47226886060` | first scan | **0** | 0 | 0 | 0 | 26 s |
+| `47227107444` | `--include-dev-deps` | 110 | 0 | 0 | 0 | 21 s |
+| `47227303498` | + scanner self-test | 110 | 0 | 0 | 0 | 26 s |
+
+- **The first clean result was hollow.** The log said `Suppressing dependencies
+  for development and testing`: Trivy skips dev dependencies by default, and
+  every npm package here is one, so it checked none. They never ship to users,
+  but they run in CI, which is exactly where the Trivy attack struck. Fixed
+  with `--include-dev-deps`.
+- **The misconfiguration scanner had nothing to check:** `Detected config files
+  num=0`. It knows Dockerfiles, Terraform, Kubernetes and similar, and this repo
+  has none. It doesn't check GitHub Actions workflows. The workflows' safety
+  comes from the rules in this document (pinning, permissions, no
+  `pull_request_target`), checked by review.
+- **Trivy can't see the vendored library.** `vendor/Readability.js` is a copied
+  file without package metadata. Checked by hand in GitHub's advisory database:
+  one advisory for `@mozilla/readability` (GHSA-3p6v-hrg8-8qj7, low, a regex
+  denial of service), affecting versions below 0.6.0. We ship 0.6.0, so it
+  doesn't apply.
+- **Real findings: none. False positives: none.**
+
+**Self-test:** a scan that finds nothing is only reassuring if the scanner
+works. Every run now plants a known-vulnerable package (lodash 4.17.20,
+CVE-2021-23337) and a randomly generated fake GitHub token in a temporary
+folder outside the repo, and fails if Trivy misses either. It passed on run
+`47227303498`. The failure branch itself (Trivy missing one) hasn't been
+exercised; it's two plain `jq` checks.
+
+**GitHub's own security features** (checked through the API): secret scanning
+and push protection are **on**, which GitHub does by default for public repos.
+They'd block a real token at `git push` time, before CI even runs. Dependabot
+alerts are **off**.
