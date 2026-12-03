@@ -282,8 +282,9 @@ list. The e2e test reads the list from the real service worker.
   job: roughly 2× the old pipeline, down from 3–4×.
 
 **Browser caching: tried on paper, not added.** Caching `~/.cache/ms-playwright`
-could save the ~15–20 s Chromium download, but restoring ~170 MB from the cache
-also takes several seconds, and the `apt` libraries (the biggest part) can't be
+could save the ~15–20 s Chromium download, but the cache would have to restore the
+browser folder (377 MB unpacked on a Mac; the Linux size wasn't measured), which
+also takes time, and the `apt` libraries (the biggest part) can't be
 cached that way. Playwright's own documentation advises against caching
 browsers for this reason. Removing a download we didn't need was worth more
 than caching one we do.
