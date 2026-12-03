@@ -44,21 +44,7 @@ jobs:
         id: changes
         env:
           EVENT: ${{ github.event_name }}
-        run: |
-          # Main is always fully checked. Pull requests skip the expensive
-          # steps when every changed file is a top-level Markdown document
-          # (README.md, CI-NOTES.md...). Not vendor/README.md: it holds the
-          # Readability hash that the validate step checks.
-          if [ "$EVENT" != "pull_request" ]; then
-            echo "code=true" >> "$GITHUB_OUTPUT"; echo "Push to main: full run."; exit 0
-          fi
-          changed=$(git diff --name-only HEAD^1 HEAD)
-          echo "Files changed by this pull request:"; echo "$changed" | sed 's/^/  /'
-          if echo "$changed" | grep -qvE '^[^/]+\.md$'; then
-            echo "code=true" >> "$GITHUB_OUTPUT"; echo "Code changed: full run."
-          else
-            echo "code=false" >> "$GITHUB_OUTPUT"; echo "Docs only: skipping lint, tests and build."
-          fi
+        run: tools/ci_code_changed.sh
 
       - name: Set up Node.js
         if: steps.changes.outputs.code == 'true'
@@ -98,3 +84,56 @@ jobs:
           path: dist/mint-*.zip
           if-no-files-found: error
           retention-days: 14
+
+  e2e:
+    # End-to-end test in real Chromium. A separate job so it runs in
+    # parallel with the fast checks, and so a slow or flaky browser test
+    # doesn't hold up the required check. Not required for merging (yet).
+    name: End-to-end (Playwright, Chromium)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Detect docs-only change
+        id: changes
+        env:
+          EVENT: ${{ github.event_name }}
+        run: tools/ci_code_changed.sh
+
+      - name: Set up Node.js
+        if: steps.changes.outputs.code == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Install dependencies
+        if: steps.changes.outputs.code == 'true'
+        run: npm ci
+
+      - name: Install Chromium for Playwright
+        if: steps.changes.outputs.code == 'true'
+        # The browser version is tied to the Playwright version in
+        # package-lock.json. --with-deps also installs the Linux libraries
+        # Chromium needs.
+        run: npx playwright install --with-deps chromium
+
+      - name: End-to-end test
+        if: steps.changes.outputs.code == 'true'
+        run: npm run test:e2e
+
+      - name: Upload screenshot and failure trace
+        if: always() && steps.changes.outputs.code == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-results
+          path: |
+            test-results/
+            playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7

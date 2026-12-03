@@ -10,10 +10,12 @@
     "lint": "eslint .",
     "validate": "node tools/validate_manifest.mjs && node tools/check_vendor_hash.mjs",
     "test": "node --test test/unit/*.test.mjs",
-    "package": "sh tools/package.sh"
+    "package": "sh tools/package.sh",
+    "test:e2e": "playwright test"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
+    "@playwright/test": "1.65.2",
     "eslint": "10.16.0",
     "globals": "17.15.0",
     "jsdom": "31.0.1"

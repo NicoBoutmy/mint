@@ -16,6 +16,7 @@ npm ci                                          # dev tools only
 npm run lint                                    # ESLint (vendor/ excluded)
 npm run validate                                # manifest.json rules + Readability.js hash
 npm test                                        # unit tests (node:test + jsdom), test/unit/
+npm run test:e2e                                # Playwright, real Chromium with the extension loaded (npx playwright install chromium first)
 ```
 
 CI (`.github/workflows/`) runs the same commands on every pull request and push to `main`; see `CI-NOTES.md`. Actions are pinned to full commit SHAs with the version in a comment, and every workflow sets minimal `permissions:`.
