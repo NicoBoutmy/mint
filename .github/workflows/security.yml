@@ -1,0 +1,121 @@
+# Security scan with Trivy: known vulnerabilities in dependencies, leaked
+# secrets, and misconfigurations. Results go to the repo's Security tab
+# (Code scanning). See CI-NOTES.md, Phase 2e.
+name: Security scan
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    # Weekly, Monday 06:17 UTC: new vulnerabilities are published every day,
+    # so code that hasn't changed can still become vulnerable.
+    - cron: "17 6 * * 1"
+
+# Read-only by default. The scan job adds only what uploading results needs.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Trivy is downloaded as a release binary and checked against a SHA-256
+  # recorded here, instead of using aquasecurity/trivy-action or
+  # setup-trivy: those were the actions hijacked in March 2026
+  # (GHSA-69fq-xp46-6x23), and this way no third-party action code runs.
+  # v0.76.2: an immutable release, after every known Trivy advisory was
+  # fixed, and four weeks old when chosen (a newer release had been out
+  # for two days). The hash matched both GitHub's own digest of the asset
+  # and Trivy's published checksums file. To upgrade, change both lines.
+  TRIVY_VERSION: 0.76.2
+  TRIVY_SHA256: bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
+
+jobs:
+  trivy:
+    name: Trivy (vulnerabilities, secrets, misconfig)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write # upload results to the Security tab; nothing else
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download Trivy and verify its checksum
+        run: |
+          set -euo pipefail
+          file="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          curl -sSfL --proto '=https' -o "$RUNNER_TEMP/$file" \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/${file}"
+          # Fails the job if the download isn't byte-for-byte the file we checked.
+          echo "${TRIVY_SHA256}  $RUNNER_TEMP/$file" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/trivy"
+          tar -xzf "$RUNNER_TEMP/$file" -C "$RUNNER_TEMP/trivy" trivy
+          echo "$RUNNER_TEMP/trivy" >> "$GITHUB_PATH"
+
+      - name: Scan repository
+        # Report-only for now: findings never fail the job (--exit-code 0).
+        # One scan, saved as JSON, then converted for each audience below.
+        run: |
+          trivy --version
+          # --include-dev-deps: every npm package here is a development tool,
+          # and Trivy skips those by default, so without it the scan checks
+          # no packages at all. They never ship to users, but they run here.
+          trivy fs . \
+            --scanners vuln,secret,misconfig \
+            --include-dev-deps \
+            --exit-code 0 \
+            --format json --output trivy-results.json
+
+      - name: Self-test the scanner (it must catch planted problems)
+        # A scan that finds nothing is only reassuring if the scanner works.
+        # Plant a known-vulnerable package (lodash 4.17.20, CVE-2021-23337,
+        # HIGH) and a random fake GitHub token in a temporary folder outside
+        # the repo, and fail if Trivy doesn't report both. Nothing fake is
+        # ever committed.
+        run: |
+          set -euo pipefail
+          canary="$RUNNER_TEMP/canary"; mkdir -p "$canary"
+          cat > "$canary/package-lock.json" <<'JSON'
+          {"name":"canary","lockfileVersion":3,"requires":true,"packages":{
+            "":{"name":"canary","dependencies":{"lodash":"4.17.20"}},
+            "node_modules/lodash":{"version":"4.17.20"}}}
+          JSON
+          fake=$(head -c 200 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 36)
+          echo "token = ghp_${fake}" > "$canary/config.ini"
+          trivy fs "$canary" --scanners vuln,secret --skip-db-update --quiet \
+            --format json --output "$RUNNER_TEMP/canary.json"
+          jq -e '[.Results[]?.Vulnerabilities[]? | select(.VulnerabilityID == "CVE-2021-23337")] | length > 0' "$RUNNER_TEMP/canary.json" >/dev/null \
+            || { echo "::error::Self-test failed: planted vulnerability not detected"; exit 1; }
+          jq -e '[.Results[]?.Secrets[]?] | length > 0' "$RUNNER_TEMP/canary.json" >/dev/null \
+            || { echo "::error::Self-test failed: planted fake secret not detected"; exit 1; }
+          echo "Self-test passed: planted vulnerability and fake secret were both detected."
+
+      - name: Show findings in the log
+        run: trivy convert --format table trivy-results.json
+
+      - name: Convert to SARIF for the Security tab
+        run: trivy convert --format sarif --output trivy-results.sarif trivy-results.json
+
+      - name: Upload to the Security tab
+        # Pull requests from forks get a read-only token and can't upload;
+        # their findings are still in the log and the artifact.
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: trivy-results.sarif
+          category: trivy
+
+      - name: Keep raw results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: trivy-results
+          path: trivy-results.*
+          if-no-files-found: ignore
+          retention-days: 14
