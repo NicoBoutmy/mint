@@ -396,7 +396,11 @@ exercised; it's two plain `jq` checks.
 **GitHub's own security features** (checked through the API): secret scanning
 and push protection are **on**, which GitHub does by default for public repos.
 They'd block a real token at `git push` time, before CI even runs. Dependabot
-alerts are **off**.
+alerts were **off** at this point. They were turned on after the 1.1.0 release
+(0 open alerts), so GitHub now also warns directly when one of the npm
+packages gets a new advisory. Private vulnerability reporting was turned on at
+the same time, so anyone who finds a security problem in MINT can report it
+privately instead of in a public issue.
 
 ### Switching to fail mode
 
