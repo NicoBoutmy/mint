@@ -438,3 +438,60 @@ Required checks on `main` now: `Lint, test and package` and
 `Trivy (vulnerabilities, secrets, misconfig)`. The end-to-end test stays
 optional.
 
+
+## Phase 3: releases from version tags
+
+Workflow: `.github/workflows/release.yml`, triggered only by pushing a tag
+that starts with `v`.
+
+**Tags versus releases.** A *tag* is a git label fixed to one commit ("v1.0.2
+is this exact snapshot"); it lives in the repository. A *release* is a GitHub
+page built on a tag, with notes and downloadable files. Every release has a tag;
+a tag doesn't need a release.
+
+**How releasing works now:**
+
+1. Features merge to `main` through pull requests and the required checks.
+2. When it's time to ship, a small pull request bumps the version in
+   `manifest.json` (the only place the version lives).
+3. A person tags that merged commit, e.g. `v1.1.0`. Tagging is deliberate: it's
+   a product decision, not something CI guesses.
+4. The workflow's **build job** (read-only) checks that the tag equals `v` + the
+   manifest version **and** that the tagged commit is on `main`, then lints,
+   tests, builds the zip and records its SHA-256.
+5. A separate **publish job** with `contents: write` creates the release and
+   attaches the zip and checksum. It has no checkout and runs no npm packages,
+   so the build tools never see the write token. This is the first and only
+   place in the pipeline with write access.
+6. Uploading to the Chrome Web Store stays manual.
+
+**Guards, tested before the first real release** (throwaway tags, deleted
+afterwards):
+
+| Tag | Situation | Result |
+|---|---|---|
+| `v0.0.0-mismatch-test` (run `47378175197`) | tag doesn't match `manifest.json` 1.0.2 | failed at the tag check, publish skipped, no release |
+| `v0.0.1` on a never-merged commit with manifest 0.0.1 (run `47378295001`) | version matches, but the code was never reviewed | failed: "points to a commit that is not on main", no release |
+
+**Protections added in GitHub settings** (clicked by hand, read back through
+the API):
+
+- Tag ruleset **Protect release tags** on `refs/tags/v*`: tags can't be moved
+  (`update`), deleted or force-pushed; empty bypass list. Moving tags is exactly
+  how the Trivy actions were hijacked. The trade-off: a mistaken tag can't simply
+  be removed without editing the ruleset first.
+- **Immutable releases** enabled: once published, a release's files can't be
+  replaced and its tag is locked.
+- These weren't tested by trying to move or delete a real tag. The API shows
+  them active, and testing them would risk the very release they protect.
+
+**First release: v1.0.2** (run `47382974385`, 41 s: build 18 s, publish 16 s),
+https://github.com/NicoBoutmy/mint/releases/tag/v1.0.2, marked immutable.
+
+- `mint-1.0.2.zip`, 58,192 bytes, SHA-256
+  `fdd04c1c8e2154afa4646edb40f7fbd2ddafbaf7d3b0260b8e1f6515f5a94283`.
+- None of the shipped files (`manifest.json`, `src/`, `vendor/`, icons) changed
+  between the 1.0.2 version commit (`990887a`) and the tagged commit, so this is
+  the version already live in the store. Only CI, tests and notes changed.
+- The downloaded zip passed its checksum, and its 16 files are byte-identical
+  to a local build of the same source.

@@ -19,7 +19,17 @@ npm test                                        # unit tests (node:test + jsdom)
 npm run test:e2e                                # Playwright, real Chromium with the extension loaded (npx playwright install chromium first)
 ```
 
-CI (`.github/workflows/`) runs the same commands on every pull request and push to `main`; see `CI-NOTES.md`. Actions are pinned to full commit SHAs with the version in a comment, and every workflow sets minimal `permissions:`.
+CI (`.github/workflows/`) runs the same commands on every pull request and push to `main`; see `CI-NOTES.md`. Actions are pinned to full commit SHAs with the version in a comment, and every workflow sets minimal `permissions:`. Never use `pull_request_target`.
+
+## Repository rules and releases
+
+These are GitHub settings, not files: the settings are the source of truth, and this section may drift. Check them with `gh api repos/NicoBoutmy/mint/rulesets` (then `/rulesets/<id>`) and `gh api repos/NicoBoutmy/mint/immutable-releases`.
+
+- **`main` is protected** (ruleset "Protect main", no bypass): no direct pushes, force pushes or deletion. Every change goes through a pull request, which needs the checks **Lint, test and package** (`ci.yml`) and **Trivy (vulnerabilities, secrets, misconfig)** (`security.yml`) to pass. The end-to-end job is not required. Pull requests that change only top-level `*.md` files skip the expensive steps but still report the required checks.
+- **Trivy** (`security.yml`) also runs weekly. It fails on fixable CRITICAL/HIGH vulnerabilities, CRITICAL/HIGH secrets and failed CRITICAL/HIGH misconfiguration checks (`tools/trivy_gate.sh`). Trivy is a release binary verified by SHA-256, not `aquasecurity/trivy-action` (compromised in March 2026, GHSA-69fq-xp46-6x23). Upgrading means changing `TRIVY_VERSION` and `TRIVY_SHA256` together.
+- **`v*` tags are protected** (ruleset "Protect release tags", no bypass): they can't be moved or deleted once pushed, so only tag a commit you mean to release.
+- **Releases are immutable** once published.
+- **To release:** bump `version` in `manifest.json` in a pull request and merge it; then tag that commit on `main` as `v<version>` and push the tag. `release.yml` refuses a tag that doesn't match `manifest.json` or isn't on `main`. It then builds the zip and publishes a GitHub release with the zip and its SHA-256. Uploading to the Chrome Web Store is manual.
 
 Unit tests in `test/unit/` load the fixture pages into jsdom and inject the reader scripts in `READER_FILES` order (see `test/unit/helpers.mjs`). The fixture pages (`test/fixture-article.html`, `test/fixture-nonarticle.html`) load the reader scripts directly, with `test/shim.js` standing in for `chrome.storage` (via localStorage). The shim also forces shadow roots open, and it accepts URL params that preset state for screenshots: `?reader=1&theme=dark&font=charter&size=22&width=wide&spacing=loose&popover=1&scroll=400`.
 
