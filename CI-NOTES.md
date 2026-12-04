@@ -495,3 +495,132 @@ https://github.com/NicoBoutmy/mint/releases/tag/v1.0.2, marked immutable.
   the version already live in the store. Only CI, tests and notes changed.
 - The downloaded zip passed its checksum, and its 16 files are byte-identical
   to a local build of the same source.
+
+## Final step: one real change through the whole pipeline
+
+**The change:** in reader view, links to other pages now open in a new tab, so
+the article stays open. Footnotes, "back to top" and placeholder `#` links still
+move within the reader; `mailto:` and other non-web links are unchanged. New
+tabs get `rel="noopener noreferrer"`: the opened page can't control the
+article's tab, and isn't told which page the reader came from. No new
+permissions and no network requests, so the privacy documents didn't change.
+
+**The path it took:**
+
+1. [PR #17](https://github.com/NicoBoutmy/mint/pull/17): code plus 3 unit tests
+   (20 in total). Two deliberate breakages (feature switched off; the
+   same-page rule removed) were each caught by a test before the pull request
+   was opened. Writing the tests also exposed a bug in the first version:
+   placeholder `href="#"` links would have opened a copy of the article in a new
+   tab. Fixed before review.
+2. CI on the pull request: `Lint, test and package` 18 s, `Trivy` 24 s,
+   end-to-end 65 s (runs `47386489627` and `47386489621`).
+3. **Manual check of the CI-built zip** in a real Chrome, on a real website:
+   links opened in a new tab. This step found one thing automation can't:
+   on the tester's Mac, **Option+Shift+R** (MINT's suggested shortcut) was
+   already taken by another extension. Chrome gives a shortcut to only one
+   extension, so MINT had none. Each user can reassign it at
+   `chrome://extensions/shortcuts`; changing MINT's default would only help new
+   installs. Released as is.
+4. [PR #18](https://github.com/NicoBoutmy/mint/pull/18) bumped the version to
+   1.1.0 (a minor version: new behaviour, nothing broken). Checks: 10 s, 22 s and
+   42 s.
+5. Tag `v1.1.0` on the merge commit → release run `47398327207`, **51 s**
+   (verify and build 27 s, publish 17 s).
+
+**Result:** https://github.com/NicoBoutmy/mint/releases/tag/v1.1.0, marked
+immutable. `mint-1.1.0.zip`, 58,586 bytes, 16 files, SHA-256
+`12b226ad1fc625fa60b7bb3eeaa40992b7823272ce29a076a39b9dd0f49fecdf`. The
+downloaded zip passed its checksum and its manifest says 1.1.0. Uploading to
+the Chrome Web Store is manual.
+
+## Summary
+
+### The final pipeline
+
+| Workflow | When | What it does | Blocks a merge? |
+|---|---|---|---|
+| `ci.yml` → **Lint, test and package** | every pull request, every push to `main` | install, lint, manifest and vendor checks, 20 unit tests, contrast check, build the zip and keep it as an artifact | **yes** |
+| `ci.yml` → End-to-end (Playwright, Chromium) | same | loads the real extension in Chromium and opens the reader on a local page | no (optional) |
+| `security.yml` → **Trivy (vulnerabilities, secrets, misconfig)** | pull requests, pushes to `main`, weekly | scan, self-test, upload to the Security tab, then block on fixable CRITICAL/HIGH vulnerabilities, CRITICAL/HIGH secrets and failed CRITICAL/HIGH misconfiguration checks | **yes** |
+| `release.yml` | pushing a `v*` tag | check the tag matches the manifest and is on `main`, build, then publish a GitHub release with the zip and its checksum | n/a |
+
+Around it, in GitHub settings: `main` accepts changes only through pull
+requests with both required checks green, with no exceptions for the owner;
+`v*` tags can't be moved or deleted; releases are immutable. Every action is
+pinned to a commit, every workflow starts read-only, nothing uses secrets, and
+the only write access (publishing a release) sits in a job that runs no
+third-party code.
+
+### Cold vs warm
+
+| | Average | Range | Runs |
+|---|---|---|---|
+| No cache ("cold") | 29 s per run | 25–31 s | 3 |
+| Cache restored ("warm") | 31 s per run | 25–34 s | 3 |
+
+Caching didn't help: there are only a few MB of packages, restoring the cache
+took as long as downloading them, and the same commit re-run varied by 9 s. The
+cache stayed in because it's harmless and would pay off as dependencies grow.
+The real time saving came from removing work: `--no-shell` cut the end-to-end
+job from 86 s to an average of 41 s by not downloading a browser it couldn't use.
+
+### What Trivy found
+
+- **In this repository: nothing.** 0 vulnerabilities, 0 secrets and
+  0 misconfigurations in every scan, across the 110 npm packages, most recently
+  on run `47398108891`. The Security tab has 0 open alerts.
+- **Its first "clean" result was hollow:** it had checked 0 packages, because it
+  skips development dependencies by default and every package here is one.
+  That's why every scan now includes a self-test that must catch a planted
+  vulnerability and a planted fake token.
+- **Blind spots:** the vendored `Readability.js` (no package metadata, so it was
+  checked by hand in GitHub's advisory database) and GitHub Actions workflows
+  (not a format Trivy's misconfiguration scanner knows).
+- **On demand, it worked:** a deliberately vulnerable lodash produced 2 HIGH
+  findings that blocked the merge, plus 2 medium findings that were reported but,
+  as designed, didn't block.
+
+### What failed, and why
+
+Planned failures (proof that a safeguard works):
+
+- A wrong test expectation → unit tests failed, no zip was built, merge refused
+  (Phase 2c).
+- `sanitize.js` dropped from the injected scripts → the end-to-end test failed
+  while all unit tests passed (Phase 2d).
+- Vulnerable lodash → Trivy gate failed, merge refused once the check was
+  required (Phase 2e).
+- A tag that didn't match the manifest, and a tag on an unmerged commit → no
+  release (Phase 3).
+
+Unplanned failures and surprises:
+
+- **A failed check didn't block the merge** until it was made *required*: GitHub
+  showed the pull request as UNSTABLE, a warning, not BLOCKED (Phase 2e). It's
+  the reason the merge gate in Phase 2c exists.
+- **Trivy scanned nothing** on its first run (dev dependencies skipped by
+  default).
+- **ESLint flagged intentional code** in the sanitizer: a false positive,
+  switched off for that one file.
+- **A shell difference:** `grep` behaved differently in the local shell than on
+  the runner, which made a code change look docs-only during testing.
+- **A path with spaces** broke the first end-to-end test locally.
+- **Network outages** interrupted pushes and API calls a few times; retried.
+- **The shortcut clash** on Mac, found only by trying the real extension by
+  hand.
+
+### Three things I learned
+
+*(First draft by the agent, to be rewritten in my own words.)*
+
+1. **A green check only means something if it can turn red.** Every safeguard
+   here was broken on purpose before it was trusted, and that is how the hollow
+   Trivy scan was caught. The same applies to tests, scanners and merge rules.
+2. **Rules matter more than tools.** A failing check that isn't required is just
+   a warning. Protection came from the settings around the pipeline: required
+   checks, protected tags, immutable releases, minimal permissions and pinned
+   actions.
+3. **Measure before optimising.** Caching, the textbook speed-up, did nothing
+   here; removing an unneeded download halved the slowest job. Several runs
+   are needed to tell a real change from noise.
