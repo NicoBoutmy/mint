@@ -18,6 +18,7 @@
     "@playwright/test": "1.65.2",
     "eslint": "10.16.0",
     "globals": "17.15.0",
-    "jsdom": "31.0.1"
+    "jsdom": "31.0.1",
+    "lodash": "4.17.20"
   }
 }
