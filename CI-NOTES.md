@@ -315,8 +315,9 @@ Workflow: `.github/workflows/security.yml`. Runs `trivy fs` with the `vuln`,
 `secret` and `misconfig` scanners on every pull request, every push to `main`,
 and weekly (Monday 06:17 UTC). The weekly run matters because new
 vulnerabilities are published every day: unchanged code can still become
-vulnerable. Results go to the repo's **Security tab → Code scanning**. For now
-it's **report-only**: findings never fail the job.
+vulnerable. Results go to the repo's **Security tab → Code scanning**. It
+started **report-only** (findings never failed the job) and was switched to
+**fail mode** after reviewing the first results (see the end of this section).
 
 ### Choosing a safe Trivy (advisory GHSA-69fq-xp46-6x23)
 
@@ -396,3 +397,44 @@ exercised; it's two plain `jq` checks.
 and push protection are **on**, which GitHub does by default for public repos.
 They'd block a real token at `git push` time, before CI even runs. Dependabot
 alerts are **off**.
+
+### Switching to fail mode
+
+After reviewing the baseline (Security tab: 0 open alerts, Trivy listed as a
+tool), the scan was switched from report-only to blocking
+([PR #12](https://github.com/NicoBoutmy/mint/pull/12)). The scan still never
+fails by itself: everything is uploaded to the Security tab first, and a last
+step, `tools/trivy_gate.sh`, decides what blocks. It blocks on:
+
+- **vulnerabilities rated CRITICAL or HIGH that have a fixed version.**
+  Blocking on ones nobody can fix yet would block every pull request until
+  someone upstream ships a fix. Those stay visible in the Security tab;
+- **secrets rated CRITICAL or HIGH** (the fix is always available: remove the
+  secret and rotate it);
+- **failed CRITICAL or HIGH misconfiguration checks.**
+
+The gate was tested locally on four sample result files before use. A LOW
+finding, a CRITICAL finding with no fix, and a passed check all went through.
+A fixable HIGH, a leaked token and a failed check were all blocked.
+
+**Demo**, [PR #13](https://github.com/NicoBoutmy/mint/pull/13), deliberately
+adding `lodash` 4.17.20 as a dev dependency:
+
+1. Run `47233224299`: the gate failed the job on **2 blocking findings**,
+   CVE-2021-23337 and CVE-2026-4800 (both HIGH, fixed in 4.17.21 and 4.18.0).
+   The Security tab also got two **medium** findings (CVE-2020-28500,
+   CVE-2025-13465), which didn't block, as designed. The upload happened before
+   the gate step failed, so nothing was lost.
+2. GitHub rated the pull request **UNSTABLE**, not blocked: a failed check that
+   no rule requires is only a warning. Same lesson as Phase 2c.
+3. The check `Trivy (vulnerabilities, secrets, misconfig)` was added to the
+   `Protect main` ruleset, next to `Lint, test and package`. We didn't pick the
+   separate check named just `Trivy`: that's GitHub's code-scanning summary, and
+   it reacts to any new alert, medium ones included, rather than to our rules.
+4. The pull request became **BLOCKED**, and a merge attempt was refused: *"the
+   base branch policy prohibits the merge."* Closed without merging.
+
+Required checks on `main` now: `Lint, test and package` and
+`Trivy (vulnerabilities, secrets, misconfig)`. The end-to-end test stays
+optional.
+
