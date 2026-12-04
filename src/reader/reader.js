@@ -302,6 +302,7 @@
 
     const content = el("div", { class: "cr-content" });
     content.append(NS.sanitize(article.content, document));
+    setLinkTargets(content);
 
     // Readability often keeps the headline as the first heading of the body.
     const firstHeading = content.querySelector("h1, h2");
@@ -534,14 +535,39 @@
     (back || root).focus({ preventScroll: true });
   }
 
+  function linkUrl(a) {
+    try { return new URL(a.getAttribute("href"), document.baseURI); } catch (_) { return null; }
+  }
+
+  // A link to the page being read: a #fragment (footnotes, "back to top")
+  // or a placeholder like href="#".
+  function isSameDocument(url) {
+    const here = new URL(location.href);
+    return url.origin === here.origin && url.pathname === here.pathname && url.search === here.search;
+  }
+
+  // Links to other pages open in a new tab, so following one doesn't
+  // replace the article being read. noopener: the new page can't control
+  // this tab. noreferrer: it isn't told which page the reader came from.
+  // Links to this same page stay put (onArticleClick scrolls to #ids), and
+  // non-web links (mailto:, tel:...) keep the browser's default behaviour.
+  function setLinkTargets(root) {
+    for (const a of root.querySelectorAll("a[href]")) {
+      a.removeAttribute("target"); // never keep the page's own target (frames, _self...)
+      const url = linkUrl(a);
+      if (!url || isSameDocument(url) || (url.protocol !== "http:" && url.protocol !== "https:")) continue;
+      a.setAttribute("target", "_blank");
+      a.setAttribute("rel", "noopener noreferrer");
+    }
+  }
+
   // In-article footnote links (#id) must scroll inside the reader, not the page.
   function onArticleClick(e) {
     const a = e.target.closest("a[href]");
     if (!a) return;
-    let url;
-    try { url = new URL(a.getAttribute("href"), document.baseURI); } catch (_) { return; }
-    const here = new URL(location.href);
-    if (url.hash && url.origin === here.origin && url.pathname === here.pathname && url.search === here.search) {
+    const url = linkUrl(a);
+    if (!url) return;
+    if (url.hash && isSameDocument(url)) {
       const id = decodeURIComponent(url.hash.slice(1));
       const target = state.shadow.getElementById(id) || state.shadow.querySelector(`[name="${CSS.escape(id)}"]`);
       if (target) {
