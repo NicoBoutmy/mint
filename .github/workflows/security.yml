@@ -59,7 +59,8 @@ jobs:
           echo "$RUNNER_TEMP/trivy" >> "$GITHUB_PATH"
 
       - name: Scan repository
-        # Report-only for now: findings never fail the job (--exit-code 0).
+        # The scan itself never fails (--exit-code 0): everything it finds
+        # is uploaded first, and the last step decides what blocks a merge.
         # One scan, saved as JSON, then converted for each audience below.
         run: |
           trivy --version
@@ -110,6 +111,13 @@ jobs:
         with:
           sarif_file: trivy-results.sarif
           category: trivy
+
+      - name: Fail on blocking findings
+        # Fixable CRITICAL/HIGH vulnerabilities, CRITICAL/HIGH secrets and
+        # failed CRITICAL/HIGH misconfiguration checks. Rules and reasons are
+        # in the script. Runs after the upload, so the Security tab always
+        # gets the full results even when this step fails.
+        run: tools/trivy_gate.sh trivy-results.json
 
       - name: Keep raw results
         if: always()
