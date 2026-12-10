@@ -14,27 +14,27 @@
   --link: #0b57d0; --accent: #0b57d0; --border: rgba(0,0,0,.12);
   --control: rgba(0,0,0,.05); --control-hover: rgba(0,0,0,.09);
   --shadow: 0 8px 28px rgba(0,0,0,.16), 0 1px 3px rgba(0,0,0,.12);
-  --code-bg: rgba(0,0,0,.05); --seg-on: #ffffff;
+  --code-bg: rgba(0,0,0,.05); --seg-on: #ffffff; --hl: #fcefb4;
 }
 .cr-root[data-theme="sepia"] {
   --bg: #f8f1e3; --surface: #fbf6ec; --text: #3b2f23; --muted: #6b5843;
   --link: #8a4a0b; --accent: #8a4a0b; --border: rgba(59,47,35,.16);
   --control: rgba(59,47,35,.06); --control-hover: rgba(59,47,35,.11);
-  --code-bg: rgba(59,47,35,.07); --seg-on: #fffdf8;
+  --code-bg: rgba(59,47,35,.07); --seg-on: #fffdf8; --hl: #efdba4;
 }
 .cr-root[data-theme="gray"] {
   --bg: #4a4a4d; --surface: #505054; --text: #f2f2f2; --muted: #d0d0d4;
   --link: #b9d4ff; --accent: #b9d4ff; --border: rgba(255,255,255,.16);
   --control: rgba(255,255,255,.08); --control-hover: rgba(255,255,255,.14);
   --shadow: 0 8px 28px rgba(0,0,0,.35), 0 1px 3px rgba(0,0,0,.3);
-  --code-bg: rgba(255,255,255,.08); --seg-on: rgba(255,255,255,.24);
+  --code-bg: rgba(255,255,255,.08); --seg-on: rgba(255,255,255,.24); --hl: #3f3c2e;
 }
 .cr-root[data-theme="dark"] {
   --bg: #161618; --surface: #232326; --text: #dcdcde; --muted: #a3a3a9;
   --link: #8ab4f8; --accent: #8ab4f8; --border: rgba(255,255,255,.12);
   --control: rgba(255,255,255,.07); --control-hover: rgba(255,255,255,.12);
   --shadow: 0 8px 28px rgba(0,0,0,.5), 0 1px 3px rgba(0,0,0,.4);
-  --code-bg: rgba(255,255,255,.07); --seg-on: rgba(255,255,255,.2);
+  --code-bg: rgba(255,255,255,.07); --seg-on: rgba(255,255,255,.2); --hl: #33301c;
 }
 
 /* ---------- Frame ---------- */
@@ -150,6 +150,99 @@
 .cr-seg .cr-ctl[aria-checked="true"] { background: var(--seg-on); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.18); }
 .cr-seg svg { display: block; }
 
+/* ---------- Listen ---------- */
+.cr-listen .cr-ic-pause { display: none; }
+.cr-listen[data-playing="true"] .cr-ic-play { display: none; }
+.cr-listen[data-playing="true"] .cr-ic-pause { display: block; }
+.cr-listen[data-playing="true"] { background: var(--control-hover); }
+
+.cr-section-title {
+  color: var(--muted); font-size: 12px; font-weight: 600;
+  letter-spacing: .04em; text-transform: uppercase; margin: 2px 2px 8px;
+}
+.cr-field { display: flex; flex-direction: column; gap: 6px; }
+.cr-field + .cr-field { margin-top: 10px; }
+.cr-field .cr-row-label { padding: 0 2px; }
+.cr-rates { display: flex; width: 100%; }
+.cr-seg.cr-rates .cr-ctl { flex: 1; width: auto; font-size: 12px; font-variant-numeric: tabular-nums; }
+.cr-select {
+  width: 100%; height: 32px; margin: 0; padding: 0 8px;
+  border: 1px solid var(--border); border-radius: 8px;
+  background: var(--control); color: var(--text);
+  font: 14px/1.2 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+.cr-select:disabled { color: var(--muted); opacity: 1; }
+.cr-switch-row {
+  appearance: none; border: 0; margin: 10px 0 0; width: 100%;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 6px 2px; border-radius: 8px;
+  background: transparent; color: var(--text);
+  font: inherit; text-align: left; cursor: pointer;
+}
+.cr-switch {
+  flex: none; position: relative; width: 34px; height: 20px; border-radius: 10px;
+  background: var(--control-hover); border: 1px solid var(--border);
+}
+.cr-switch::after {
+  content: ""; position: absolute; top: 2px; left: 2px;
+  width: 14px; height: 14px; border-radius: 50%; background: var(--muted);
+}
+.cr-switch-row[aria-checked="true"] .cr-switch { background: var(--accent); border-color: var(--accent); }
+.cr-switch-row[aria-checked="true"] .cr-switch::after { left: 16px; background: var(--surface); }
+.cr-link-btn {
+  appearance: none; border: 0; margin: 4px 0 0; padding: 4px 2px;
+  background: none; color: var(--link); cursor: pointer;
+  font: 13px/1.3 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  text-decoration: underline; text-underline-offset: .15em;
+}
+.cr-help {
+  margin-top: 6px; padding: 10px 12px; border-radius: 8px;
+  background: var(--control); font-size: 13px; line-height: 1.45;
+}
+.cr-help[hidden] { display: none; }
+.cr-help ol { margin: 0 0 8px; padding-left: 1.2em; }
+.cr-help li + li { margin-top: 4px; }
+.cr-help p { margin: 0; color: var(--muted); }
+
+/* The paragraph being read. The shadow gives the tint some room without
+   moving the text. */
+.cr-root[data-highlight="on"] .cr-reading {
+  background: var(--hl); border-radius: 3px;
+  box-shadow: 0 0 0 .3em var(--hl);
+}
+
+.cr-dock {
+  position: fixed; left: 50%; bottom: 20px; z-index: 4;
+  transform: translateX(-50%);
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+  width: max-content; max-width: calc(100vw - 32px);
+  pointer-events: none;
+}
+.cr-dock > * { pointer-events: auto; }
+.cr-notice {
+  display: flex; align-items: center; gap: 10px;
+  max-width: 460px; padding: 8px 8px 8px 14px;
+  background: var(--surface); color: var(--text);
+  border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow);
+  font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+.cr-notice[hidden], .cr-back-reading[hidden] { display: none; }
+.cr-notice-action {
+  appearance: none; border: 0; margin: 0; flex: none; cursor: pointer;
+  padding: 6px 10px; border-radius: 6px;
+  background: var(--control); color: var(--text);
+  font: 600 13px/1.2 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+.cr-notice-action:hover { background: var(--control-hover); }
+.cr-notice-close {
+  appearance: none; border: 0; margin: 0; flex: none; cursor: pointer;
+  width: 26px; height: 26px; border-radius: 6px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: none; color: var(--muted);
+}
+.cr-notice-close:hover { background: var(--control); }
+.cr-back-reading { padding: 9px 16px; font-size: 14px; border-radius: 999px; box-shadow: var(--shadow); }
+
 .cr-visually-hidden {
   position: absolute !important; width: 1px; height: 1px; overflow: hidden;
   clip: rect(0 0 0 0); white-space: nowrap;
@@ -236,6 +329,7 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   .cr-ctl, .cr-font, .cr-btn { transition: background-color .12s ease; }
+  .cr-reading { transition: background-color .2s ease, box-shadow .2s ease; }
 }
 `;
 })();

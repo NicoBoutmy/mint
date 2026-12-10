@@ -113,3 +113,68 @@ test("reader view opens on an article page in real Chromium", async () => {
   await page.screenshot({ path: test.info().outputPath("reader.png") });
   await page.close();
 });
+
+test("Listen reads aloud with a local voice, or says why it can't", async () => {
+  const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
+  const url = `${PAGE}?t=${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const page = await context.newPage();
+  await page.goto(url);
+
+  const result = await worker.evaluate(async (url) => {
+    const [tab] = await chrome.tabs.query({ url });
+    const target = { tabId: tab.id };
+    await chrome.scripting.executeScript({ target, files: READER_FILES });
+    // Same isolated world as the reader: silence it, and record what it says.
+    await chrome.scripting.executeScript({
+      target,
+      func: () => {
+        const Real = globalThis.SpeechSynthesisUtterance;
+        globalThis.SpeechSynthesisUtterance = function (text) {
+          const u = new Real(text);
+          u.volume = 0;
+          return u;
+        };
+        globalThis.__spoken = [];
+        const speak = speechSynthesis.speak.bind(speechSynthesis);
+        speechSynthesis.speak = (u) => {
+          globalThis.__spoken.push({ local: u.voice && u.voice.localService, text: u.text });
+          speak(u);
+        };
+      },
+    });
+    await chrome.scripting.executeScript({ target, func: () => globalThis.__mint.toggle() });
+    const [{ result }] = await chrome.scripting.executeScript({
+      target,
+      func: async () => {
+        const shadow = chrome.dom.openOrClosedShadowRoot(document.querySelector("[data-mint]"));
+        const detected = await chrome.i18n.detectLanguage(shadow.querySelector(".cr-content").textContent);
+        shadow.querySelector(".cr-listen").click();
+        await new Promise((r) => setTimeout(r, 2000));
+        const out = {
+          detected: detected.languages[0] && detected.languages[0].language,
+          label: shadow.querySelector(".cr-listen").getAttribute("aria-label"),
+          notice: shadow.querySelector(".cr-notice").textContent,
+          spoken: globalThis.__spoken,
+        };
+        globalThis.__mint.toggle(); // close
+        out.speakingAfterClose = speechSynthesis.speaking;
+        return out;
+      },
+    });
+    return result;
+  }, url);
+
+  // Chrome's on-device language detector works from the injected reader.
+  expect(result.detected).toBe("en");
+  if (result.spoken.length) {
+    // Machines with voices (macOS, Windows): it speaks, only with local voices.
+    expect(result.spoken[0].text).toBe("Why the Humble Paperback Changed Reading");
+    expect(result.spoken.every((s) => s.local === true)).toBe(true);
+    expect(result.label).toBe("Pause (P)");
+  } else {
+    // Headless Linux in CI usually has no voices at all.
+    expect(result.notice).toMatch(/voice/);
+  }
+  expect(result.speakingAfterClose).toBe(false);
+  await page.close();
+});

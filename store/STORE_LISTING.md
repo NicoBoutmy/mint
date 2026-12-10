@@ -32,6 +32,14 @@ Click the Aa button to adjust the view. Changes apply instantly and are remember
 • Column width: narrow, medium or wide
 • Line spacing: tight, normal or loose
 
+LISTEN TO ANY ARTICLE
+Press the play button, or P, and MINT reads the article aloud.
+• Six speeds, from 0.75× to 2×
+• Choose any voice installed on your computer; MINT remembers your choice for each language
+• Picks a voice in the article's language automatically
+• Highlights the paragraph being read and scrolls along with it (you can switch this off)
+• Uses only voices installed on your computer, so the text never leaves it. Tip for Mac users: the free Premium and Enhanced voices in System Settings sound far more natural.
+
 SMALL TOUCHES
 • Estimated reading time under the title
 • A thin progress bar at the top shows how far along you are
@@ -50,7 +58,7 @@ PRIVATE BY DESIGN
 • No analytics, tracking or ads
 • No network requests: nothing you read ever leaves your browser
 • Runs only when you click it, only on that tab
-• Your display preferences are stored locally on your device
+• Your display and listening preferences are stored locally on your device
 
 Free, with no paid tier. Article extraction uses Mozilla's open-source Readability library, the same engine behind Firefox Reader View.
 ```
@@ -86,7 +94,7 @@ Used to inject MINT's reader-view scripts (bundled with the extension) into the 
 
 `storage`
 ```
-Stores the user's display preferences (text size, theme, font, column width, line spacing) locally with chrome.storage.local so they persist between pages and sessions. Nothing is synced or transmitted.
+Stores the user's display and listening preferences (text size, theme, font, column width, line spacing, reading speed, highlighting, chosen voice per language) locally with chrome.storage.local so they persist between pages and sessions. Nothing is synced or transmitted.
 ```
 
 **Remote code:** No, I am not using remote code.

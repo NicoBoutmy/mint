@@ -30,9 +30,26 @@ After editing files, click the reload icon on the extension's card, then reload 
 - Click the toolbar icon, or press **Alt+Shift+R** (Option+Shift+R on a Mac), to open or close reader view.
 - Press **Esc** or click × to close. The page returns to where you were.
 - Click **Aa** (top right) for text size, theme, font, column width and line spacing. Changes apply instantly and are remembered.
+- Click the play button (top right), or press **P**, to listen to the article. See [Listen](#listen).
 - To change the shortcut, open the extension's **Options** page → **Change shortcut**.
 
 Reader view can't run on the browser's own pages (`chrome://`, `edge://`, `brave://` and so on), extension stores such as the Chrome Web Store, or the built-in PDF viewer, because the browser blocks extensions there. The icon briefly shows "–" instead.
+
+## Listen
+
+MINT can read the article aloud with the voices installed on your computer.
+
+- Press the play button or **P** to start and pause. Listening starts at the first paragraph on screen.
+- In **Aa → Listen**: speed (0.75× to 2×), voice, and **Highlight while reading**. With highlighting on, the paragraph being read is tinted and the view scrolls along with it. If you scroll by hand, MINT stops following until you click **Back to current paragraph**.
+- MINT detects the article's language and picks the best installed voice for it. A voice you choose is remembered for that language.
+- Only voices installed on your computer are used. Chrome's online "Google" voices send the text to Google, so MINT never uses them.
+
+**Better voices.** The voices a computer comes with often sound robotic. Better ones are free:
+
+- **macOS:** System Settings → Accessibility → Read & Speak → System voice → Manage Voices…, then download a voice marked **Premium** or **Enhanced** (for example Ava or Zoe).
+- **Windows:** Settings → Time & language → Speech → Manage voices → Add voices.
+
+Restart the browser afterwards so it sees the new voice.
 
 ## Project layout
 
@@ -42,13 +59,15 @@ src/background.js        icon/shortcut → inject the reader into the active tab
 src/reader/settings.js   defaults, allowed values, chrome.storage.local
 src/reader/sanitize.js   cleans Readability's HTML before display
 src/reader/styles.js     reader CSS (shadow DOM), four themes
-src/reader/reader.js     overlay, Aa popover, progress bar, keyboard handling
+src/reader/speech.js     Listen: text to read, language, voice choice, player
+src/reader/reader.js     overlay, Aa popover, Listen controls, progress bar, keyboard handling
 src/options/             options page (shortcut info + link)
 vendor/                  Mozilla Readability (Apache-2.0)
 icons/                   16/32/48/128 icons, built from icons/source/ by tools/make_icons.py
                          (icons/source/mint-identity.png is the full brand artwork)
 tools/check_contrast.py  WCAG contrast check for every theme
 test/                    fixture pages for testing without installing the extension
+docs/                    feature specs
 store/                   listing copy, privacy policy, screenshot guide, promo tile
 tools/package.sh         builds dist/mint-<version>.zip for the Chrome Web Store
 tools/capture_store_images.sh  captures the store screenshots and promo tile with headless Chrome

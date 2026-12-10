@@ -7,6 +7,7 @@ const READER_FILES = [
   "src/reader/settings.js",
   "src/reader/sanitize.js",
   "src/reader/styles.js",
+  "src/reader/speech.js",
   "src/reader/reader.js",
 ];
 

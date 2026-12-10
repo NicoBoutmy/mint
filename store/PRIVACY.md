@@ -1,6 +1,6 @@
 # MINT privacy policy
 
-_Last updated: 16 November 2026_
+_Last updated: 10 December 2026_
 
 MINT (Make It Nice to Read) is a reader-view extension for Chrome. **It does not collect, store, sell or share any personal data.**
 
@@ -16,7 +16,9 @@ MINT (Make It Nice to Read) is a reader-view extension for Chrome. **It does not
 
 When you click the MINT icon or press its keyboard shortcut, MINT reads the page in the current tab, on your device, to build a clean reader view of the article. That happens only in your browser, and only for the tab you chose. Nothing from the page is saved or sent anywhere. Closing reader view discards it.
 
-MINT saves your display preferences (text size, theme, font, column width and line spacing) with Chrome's local extension storage (`chrome.storage.local`). They stay on your device and are never synced or transmitted. Uninstalling MINT deletes them.
+**Listen** reads the article aloud with the voices installed on your computer, through the browser's built-in speech engine. MINT never uses online voices (such as Chrome's "Google" voices, which send text to a server), so the text being read never leaves your device. To pick a voice in the right language, MINT uses Chrome's built-in language detection, which also runs on your device.
+
+MINT saves your display and listening preferences (text size, theme, font, column width, line spacing, reading speed, highlighting, and the voice you chose for each language) with Chrome's local extension storage (`chrome.storage.local`). They stay on your device and are never synced or transmitted. Uninstalling MINT deletes them.
 
 Images in an article load from the website that published them, exactly as they would on the original page. MINT doesn't contact any server of its own.
 
@@ -24,7 +26,7 @@ Images in an article load from the website that published them, exactly as they 
 
 - **activeTab**: lets MINT access the current tab only after you click the icon or press the shortcut.
 - **scripting**: lets MINT add the reader view to that tab.
-- **storage**: saves your display preferences on your device.
+- **storage**: saves your display and listening preferences on your device.
 
 MINT asks for no access to websites in general.
 
