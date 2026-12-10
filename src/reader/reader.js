@@ -5,6 +5,7 @@
   if (globalThis.__mint) return;
   const NS = globalThis.__mintNS;
   const S = NS.settings;
+  const SP = NS.speech;
 
   const WORDS_PER_MINUTE = 230;
   const CJK_CHARS_PER_MINUTE = 500;
@@ -190,6 +191,9 @@
 
   // ---------------------------------------------------------------- building
 
+  const ICON_PLAY = '<svg class="cr-ic-play" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3.6 2.1v9.8a.6.6 0 0 0 .92.5l7.7-4.9a.6.6 0 0 0 0-1L4.52 1.6a.6.6 0 0 0-.92.5z" fill="currentColor"/></svg>';
+  const ICON_PAUSE = '<svg class="cr-ic-pause" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><rect x="2.8" y="2" width="3" height="10" rx=".8" fill="currentColor"/><rect x="8.2" y="2" width="3" height="10" rx=".8" fill="currentColor"/></svg>';
+
   function buildToolbar(withSettings) {
     const close = el("button", {
       class: "cr-btn cr-icon-btn cr-close",
@@ -200,7 +204,15 @@
 
     const items = [];
     let aa = null;
+    let listen = null;
     if (withSettings) {
+      listen = el("button", {
+        class: "cr-btn cr-icon-btn cr-listen",
+        type: "button",
+        "aria-label": "Listen (P)",
+        title: "Listen (P)",
+      }, [svg(ICON_PLAY), svg(ICON_PAUSE)]);
+      items.push(listen);
       aa = el("button", {
         class: "cr-btn cr-icon-btn cr-aa",
         type: "button",
@@ -213,7 +225,7 @@
       items.push(aa);
     }
     items.push(close);
-    return { toolbar: el("div", { class: "cr-toolbar" }, items), close, aa };
+    return { toolbar: el("div", { class: "cr-toolbar" }, items), close, aa, listen };
   }
 
   function radioGroup(className, label, options, current, render) {
@@ -276,6 +288,24 @@
       return b;
     });
 
+    const rates = radioGroup("cr-seg cr-rates", "Reading speed", S.RATES, settings.listenRate, (r) =>
+      el("button", { class: "cr-ctl", "aria-label": `Speed ${r.label}`, title: `Speed ${r.label}`, text: r.label }));
+    const voice = el("select", { class: "cr-select", id: "cr-voice", disabled: true }, el("option", { text: "Loading voices…" }));
+    const hl = el("button", {
+      class: "cr-switch-row",
+      type: "button",
+      role: "switch",
+      "aria-checked": settings.listenHighlight ? "true" : "false",
+    }, [el("span", { text: "Highlight while reading" }), el("span", { class: "cr-switch", "aria-hidden": "true" })]);
+    const helpToggle = el("button", {
+      class: "cr-link-btn",
+      type: "button",
+      "aria-expanded": "false",
+      "aria-controls": "cr-voice-help",
+      text: "Want a more natural voice?",
+    });
+    const help = el("div", { class: "cr-help", id: "cr-voice-help", hidden: true }, voiceHelp());
+
     const popover = el("div", {
       class: "cr-popover",
       id: "cr-popover",
@@ -290,9 +320,52 @@
         el("div", { class: "cr-row" }, [el("span", { class: "cr-row-label", "aria-hidden": "true", text: "Width" }), widths]),
         el("div", { class: "cr-row" }, [el("span", { class: "cr-row-label", "aria-hidden": "true", text: "Spacing" }), spacings]),
       ]),
+      el("div", { class: "cr-section cr-listen-section", role: "group", "aria-label": "Listen" }, [
+        el("div", { class: "cr-section-title", "aria-hidden": "true", text: "Listen" }),
+        el("div", { class: "cr-field" }, [el("span", { class: "cr-row-label", "aria-hidden": "true", text: "Speed" }), rates]),
+        el("div", { class: "cr-field" }, [el("label", { class: "cr-row-label", for: "cr-voice", text: "Voice" }), voice]),
+        hl,
+        helpToggle,
+        help,
+      ]),
     ]);
 
-    return { popover, dec, inc, sizeStatus, groups: { theme: themes, font: fonts, width: widths, spacing: spacings } };
+    return {
+      popover, dec, inc, sizeStatus, voice, hl, helpToggle, help,
+      groups: { theme: themes, font: fonts, width: widths, spacing: spacings, listenRate: rates },
+    };
+  }
+
+  function platform() {
+    const p = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
+    if (/mac/i.test(p)) return "mac";
+    if (/win/i.test(p)) return "win";
+    return "other";
+  }
+
+  const VOICE_STEPS = {
+    mac: [
+      "Open System Settings → Accessibility → Read & Speak.",
+      "Open the System voice menu and choose Manage Voices…",
+      "Download a voice marked Premium or Enhanced, such as Ava or Zoe.",
+      "Restart your browser so it can use the new voice.",
+    ],
+    win: [
+      "Open Settings → Time & language → Speech.",
+      "Under Manage voices, choose Add voices and install one.",
+      "Restart your browser so it can use the new voice.",
+    ],
+    other: [
+      "Install more voices in your system's text-to-speech settings.",
+      "Restart your browser so it can use the new voice.",
+    ],
+  };
+
+  function voiceHelp() {
+    return [
+      el("ol", {}, VOICE_STEPS[platform()].map((t) => el("li", { text: t }))),
+      el("p", { text: "MINT only uses voices installed on your computer, so the article never leaves it." }),
+    ];
   }
 
   function buildArticle(article) {
@@ -354,7 +427,9 @@
       p.dec.disabled = settings.fontSize <= S.FONT_SIZE.min;
       p.inc.disabled = settings.fontSize >= S.FONT_SIZE.max;
       for (const [key, group] of Object.entries(p.groups)) setRadio(group, settings[key]);
+      p.hl.setAttribute("aria-checked", settings.listenHighlight ? "true" : "false");
     }
+    applyListen(settings);
     updateProgress();
   }
 
@@ -368,7 +443,8 @@
 
   function popoverFocusables() {
     const p = state.pop.popover;
-    return Array.from(p.querySelectorAll("button")).filter((b) => !b.disabled && b.tabIndex !== -1);
+    return Array.from(p.querySelectorAll("button, select"))
+      .filter((b) => !b.disabled && b.tabIndex !== -1 && !b.closest("[hidden]"));
   }
 
   function openPopover() {
@@ -398,9 +474,23 @@
       if (btn.disabled) (btn === p.inc ? p.dec : p.inc).focus(); // keep focus off a disabled button
       return;
     }
+    if (btn === p.hl) {
+      change({ listenHighlight: !state.settings.listenHighlight });
+      return;
+    }
+    if (btn === p.helpToggle) {
+      setHelpOpen(p.help.hidden);
+      return;
+    }
     for (const [key, group] of Object.entries(p.groups)) {
       if (group.contains(btn) && btn.dataset.value) change({ [key]: btn.dataset.value });
     }
+  }
+
+  function setHelpOpen(open) {
+    const p = state.pop;
+    p.help.hidden = !open;
+    p.helpToggle.setAttribute("aria-expanded", open ? "true" : "false");
   }
 
   function onPopoverKeydown(e) {
@@ -427,6 +517,306 @@
       if (e.shiftKey && active === first) { e.preventDefault(); last.focus(); }
       else if (!e.shiftKey && active === last) { e.preventDefault(); first.focus(); }
     }
+  }
+
+  // ---------------------------------------------------------------- listen
+
+  const TOOLBAR_SPACE = 64; // the fixed toolbar covers the top of the reader
+  const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
+
+  function rateValue(settings) {
+    return S.RATES.find((r) => r.id === settings.listenRate).value;
+  }
+
+  function languageName(tag) {
+    try {
+      return new Intl.DisplayNames(["en"], { type: "language" }).of(SP.primary(tag)) || tag;
+    } catch (_) {
+      return tag;
+    }
+  }
+
+  function regionName(tag) {
+    const r = SP.region(tag);
+    if (!r) return "";
+    try {
+      return new Intl.DisplayNames(["en"], { type: "region" }).of(r) || r;
+    } catch (_) {
+      return r;
+    }
+  }
+
+  // "Daniel (United Kingdom)" when the language has voices from several
+  // regions; names like "Eddy (English (United Kingdom))" already say so.
+  function voiceLabel(v, all) {
+    const regions = new Set(all.map((x) => SP.region(x.lang)));
+    if (regions.size < 2 || v.name.includes("(")) return v.name;
+    const r = regionName(v.lang);
+    return r ? `${v.name} (${r})` : v.name;
+  }
+
+  function setupListen() {
+    const L = {
+      status: "idle", // idle | playing | paused
+      blocks: SP.collectBlocks(state.articleEl),
+      items: [],
+      lang: null,
+      voices: [],
+      voice: null,
+      player: null,
+      blockIndex: -1,
+      following: true,
+      highlight: state.settings.listenHighlight,
+      forceScroll: false,
+      starting: false,
+    };
+    state.listen = L;
+    L.ready = prepareListen(L).catch(() => {});
+    state.cleanups.push(() => {
+      if (L.player) L.player.stop();
+      setReading(L, -1);
+    });
+  }
+
+  // Language and voices load in the background while the user reads.
+  async function prepareListen(L) {
+    const text = L.blocks.map((b) => b.text).join(" ");
+    const declared = state.articleEl.getAttribute("lang") || "";
+    const [lang, all] = await Promise.all([
+      SP.detectLanguage(text, declared, navigator.language),
+      SP.loadVoices(),
+    ]);
+    if (!state || state.listen !== L) return;
+    L.lang = lang;
+    L.items = SP.buildItems(L.blocks, lang);
+    L.player = SP.createPlayer({
+      items: L.items,
+      onItem: (i) => onListenItem(L, i),
+      onState: (st) => onListenState(L, st),
+    });
+    L.player.setRate(rateValue(state.settings));
+    refreshVoices(L, all);
+    // Chrome may finish loading voices later.
+    const synth = globalThis.speechSynthesis;
+    if (synth && synth.addEventListener) {
+      const onVoices = () => {
+        if (state && state.listen === L) refreshVoices(L, synth.getVoices());
+      };
+      synth.addEventListener("voiceschanged", onVoices);
+      state.cleanups.push(() => synth.removeEventListener("voiceschanged", onVoices));
+    }
+  }
+
+  function refreshVoices(L, all) {
+    const reg = SP.region(navigator.language);
+    L.voices = SP.voicesFor(all, L.lang, reg);
+    L.voice = SP.pickVoice(L.voices, L.lang, state.settings.listenVoices, reg);
+    L.player.setVoice(L.voice);
+    fillVoiceSelect(L);
+  }
+
+  function fillVoiceSelect(L) {
+    const sel = state.pop.voice;
+    sel.replaceChildren();
+    if (!L.voices.length) {
+      sel.append(el("option", { text: `No ${languageName(L.lang)} voice installed` }));
+      sel.disabled = true;
+      return;
+    }
+    for (const v of L.voices) sel.append(el("option", { value: v.voiceURI, text: voiceLabel(v, L.voices) }));
+    sel.disabled = false;
+    sel.value = L.voice.voiceURI;
+  }
+
+  function onVoiceChange() {
+    const L = state.listen;
+    const v = L && L.voices.find((x) => x.voiceURI === state.pop.voice.value);
+    if (!v) return;
+    L.voice = v;
+    L.player.setVoice(v);
+    change({ listenVoices: { ...state.settings.listenVoices, [SP.primary(L.lang)]: v.voiceURI } });
+  }
+
+  // Settings changed here, from the panel, or in another tab.
+  function applyListen(settings) {
+    state.root.dataset.highlight = settings.listenHighlight ? "on" : "off";
+    const L = state.listen;
+    if (!L || !L.player) return;
+    L.player.setRate(rateValue(settings));
+    const v = SP.pickVoice(L.voices, L.lang, settings.listenVoices, SP.region(navigator.language));
+    if (v && v !== L.voice) {
+      L.voice = v;
+      L.player.setVoice(v);
+      state.pop.voice.value = v.voiceURI;
+    }
+    // Highlighting switched on or off: follow along again from here.
+    if (settings.listenHighlight !== L.highlight) {
+      L.highlight = settings.listenHighlight;
+      L.following = true;
+      state.backBtn.hidden = true;
+      if (L.highlight && L.status !== "idle") scrollToReading(L, true);
+    }
+  }
+
+  async function toggleListen() {
+    const L = state && state.listen;
+    if (!L) return;
+    if (L.status === "playing") {
+      L.player.pause();
+      return;
+    }
+    if (!SP.available()) {
+      showNotice("This browser can't read pages aloud.");
+      return;
+    }
+    if (L.starting) return;
+    L.starting = true;
+    try {
+      await L.ready;
+    } finally {
+      L.starting = false;
+    }
+    if (!state || state.listen !== L || !L.player) return;
+    if (!L.voice) {
+      showNotice(`No ${languageName(L.lang)} voice is installed on this computer.`,
+        { label: "How to add one", run: showVoiceHelp });
+      return;
+    }
+    hideNotice();
+    const from = L.status === "paused" ? L.player.index : firstVisibleItem(L);
+    L.following = true;
+    L.forceScroll = true;
+    state.backBtn.hidden = true;
+    L.player.play(from);
+    maybeShowTip(L);
+  }
+
+  // Start where the reader is looking: the title at the top of the article,
+  // otherwise the first paragraph still visible under the toolbar.
+  function firstVisibleItem(L) {
+    if (state.root.scrollTop < 8) return 0;
+    const b = L.blocks.findIndex((x) => x.el.getBoundingClientRect().bottom > TOOLBAR_SPACE);
+    const i = L.items.findIndex((it) => it.block === b);
+    return i < 0 ? 0 : i;
+  }
+
+  function onListenState(L, st) {
+    if (!state || state.listen !== L) return;
+    L.status = st === "playing" ? "playing" : st === "paused" ? "paused" : "idle";
+    const btn = state.listenBtn;
+    const label = L.status === "playing" ? "Pause (P)" : "Listen (P)";
+    btn.dataset.playing = L.status === "playing" ? "true" : "false";
+    btn.setAttribute("aria-label", label);
+    btn.title = label;
+    if (L.status === "idle") {
+      setReading(L, -1);
+      L.following = true;
+      state.backBtn.hidden = true;
+    }
+    if (st === "error") showNotice("MINT couldn't play this voice. Try another one in Aa → Listen.");
+  }
+
+  function onListenItem(L, i) {
+    if (!state || state.listen !== L) return;
+    const b = L.items[i].block;
+    if (b === L.blockIndex && !L.forceScroll) return;
+    setReading(L, b);
+    if (state.settings.listenHighlight && L.following) scrollToReading(L, L.forceScroll);
+    L.forceScroll = false;
+  }
+
+  function setReading(L, b) {
+    const old = L.blocks[L.blockIndex];
+    if (old) old.el.classList.remove("cr-reading");
+    L.blockIndex = b;
+    const cur = L.blocks[b];
+    if (cur) cur.el.classList.add("cr-reading");
+  }
+
+  // Keeps the paragraph being read in the upper part of the screen.
+  function scrollToReading(L, force) {
+    const cur = L.blocks[L.blockIndex];
+    if (!cur) return;
+    const root = state.root;
+    const r = cur.el.getBoundingClientRect();
+    const vh = root.clientHeight || window.innerHeight;
+    const onScreen = r.top >= TOOLBAR_SPACE && r.top <= vh * 0.7;
+    if (onScreen && !force) return;
+    if (onScreen && force && r.bottom <= vh) return;
+    const top = root.scrollTop + r.top - Math.max(TOOLBAR_SPACE, vh * 0.25);
+    const smooth = !window.matchMedia || !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (typeof root.scrollTo === "function") {
+      try {
+        root.scrollTo({ top, behavior: smooth ? "smooth" : "auto" });
+        return;
+      } catch (_) { /* fall through */ }
+    }
+    root.scrollTop = top;
+  }
+
+  // The user scrolled by hand while listening: stop following the voice
+  // until they ask to go back.
+  function onManualScroll() {
+    const L = state && state.listen;
+    if (!L || L.status === "idle" || !state.settings.listenHighlight || !L.following) return;
+    L.following = false;
+    state.backBtn.hidden = false;
+  }
+
+  function onBackToReading() {
+    const L = state.listen;
+    L.following = true;
+    state.backBtn.hidden = true;
+    scrollToReading(L, true);
+    state.root.focus({ preventScroll: true });
+  }
+
+  function isListenKey(e) {
+    if (!state.listen || (e.key !== "p" && e.key !== "P")) return false;
+    if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.repeat || e.isComposing) return false;
+    const active = state.shadow.activeElement;
+    return !(active && active.matches("input, select, textarea, [contenteditable]"));
+  }
+
+  function maybeShowTip(L) {
+    if (state.settings.listenTipSeen || platform() !== "mac" || !SP.onlyBasicVoices(L.voices)) return;
+    change({ listenTipSeen: true });
+    showNotice("Tip: macOS has more natural voices you can download for free.", { label: "Show me", run: showVoiceHelp });
+  }
+
+  function showVoiceHelp() {
+    if (state.pop.popover.hidden) openPopover();
+    setHelpOpen(true);
+    state.pop.helpToggle.focus();
+    const help = state.pop.help;
+    if (typeof help.scrollIntoView === "function") help.scrollIntoView({ block: "nearest" });
+  }
+
+  // ---------------------------------------------------------------- notices
+
+  function showNotice(text, action) {
+    const n = state.notice;
+    const parts = [el("span", { class: "cr-notice-text", text })];
+    if (action) {
+      const b = el("button", { class: "cr-notice-action", type: "button", text: action.label });
+      b.addEventListener("click", () => {
+        hideNotice();
+        action.run();
+      });
+      parts.push(b);
+    }
+    const close = el("button", { class: "cr-notice-close", type: "button", "aria-label": "Dismiss", title: "Dismiss" },
+      svg('<svg width="10" height="10" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2l10 10M12 2L2 12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>'));
+    close.addEventListener("click", hideNotice);
+    parts.push(close);
+    n.replaceChildren(...parts);
+    n.hidden = false;
+  }
+
+  function hideNotice() {
+    if (!state || !state.notice) return;
+    state.notice.hidden = true;
+    state.notice.replaceChildren();
   }
 
   // ---------------------------------------------------------------- progress
@@ -480,12 +870,37 @@
 
     if (article) {
       state.progress = el("div", { class: "cr-progress", "aria-hidden": "true" });
-      const { toolbar, close, aa } = buildToolbar(true);
+      const { toolbar, close, aa, listen } = buildToolbar(true);
       state.aa = aa;
+      state.listenBtn = listen;
       state.pop = buildPopover(settings);
       state.articleEl = buildArticle(article);
+      // Live region exists from the start so screen readers announce notices.
+      state.notice = el("div", { class: "cr-notice", role: "status", hidden: true });
+      state.backBtn = el("button", { class: "cr-btn cr-back-reading", type: "button", hidden: true, text: "Back to current paragraph" });
+      const dock = el("div", { class: "cr-dock" }, [state.notice, state.backBtn]);
       root.setAttribute("aria-label", `Reader view: ${state.articleEl.querySelector(".cr-title").textContent}`);
-      root.append(state.progress, toolbar, state.pop.popover, state.articleEl);
+      root.append(state.progress, toolbar, state.pop.popover, state.articleEl, dock);
+
+      listen.addEventListener("click", () => toggleListen());
+      state.pop.voice.addEventListener("change", onVoiceChange);
+      state.backBtn.addEventListener("click", onBackToReading);
+      root.addEventListener("wheel", onManualScroll, { passive: true });
+      root.addEventListener("touchmove", onManualScroll, { passive: true });
+      root.addEventListener("keydown", (e) => {
+        if (SCROLL_KEYS.has(e.key) && !e.target.closest(".cr-popover, button, select")) onManualScroll();
+      });
+      // A press on the reader's own scrollbar.
+      root.addEventListener("pointerdown", (e) => {
+        if (e.composedPath()[0] === root) onManualScroll();
+      });
+      setupListen();
+      // Leaving the page (or bfcache) stops the voice.
+      const onHide = () => {
+        if (state && state.listen && state.listen.player) state.listen.player.pause();
+      };
+      window.addEventListener("pagehide", onHide);
+      state.cleanups.push(() => window.removeEventListener("pagehide", onHide));
 
       close.addEventListener("click", () => closeReader());
       aa.addEventListener("click", () => (state.pop.popover.hidden ? openPopover() : closePopover()));
@@ -515,10 +930,16 @@
       host.addEventListener(type, (e) => e.stopPropagation());
     }
     const onKey = (e) => {
-      if (e.key !== "Escape" || !state) return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      if (!closePopover()) closeReader();
+      if (!state) return;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (!closePopover()) closeReader();
+      } else if (isListenKey(e)) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        toggleListen();
+      }
     };
     window.addEventListener("keydown", onKey, true);
     state.cleanups.push(() => window.removeEventListener("keydown", onKey, true));

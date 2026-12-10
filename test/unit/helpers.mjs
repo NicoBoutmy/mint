@@ -15,6 +15,7 @@ const SCRIPTS = [
   "src/reader/settings.js",
   "src/reader/sanitize.js",
   "src/reader/styles.js",
+  "src/reader/speech.js",
   "src/reader/reader.js",
 ];
 
@@ -47,3 +48,52 @@ export async function openReader(window) {
   const host = window.document.querySelector("[data-mint]");
   return host && host.shadowRoot;
 }
+
+// A stand-in for the browser's speech engine (jsdom has none). Utterances
+// are queued, never heard; finish() ends the current one, as the engine
+// would. cancel() reports "interrupted", like Chrome. Lives here rather than
+// in test/shim.js, which also runs in real browsers.
+export const VOICES = [
+  { name: "Samantha", lang: "en-US", localService: true, default: true, voiceURI: "Samantha" },
+  { name: "Daniel", lang: "en-GB", localService: true, default: false, voiceURI: "Daniel" },
+  { name: "Zarvox", lang: "en-US", localService: true, default: false, voiceURI: "Zarvox" },
+  { name: "Google US English", lang: "en-US", localService: false, default: false, voiceURI: "Google US English" },
+  { name: "Thomas", lang: "fr-FR", localService: true, default: false, voiceURI: "Thomas" },
+];
+
+export function installFakeSpeech(window, voices = VOICES) {
+  const spoken = [];
+  let queue = [];
+  const synth = new window.EventTarget();
+  Object.assign(synth, {
+    speaking: false,
+    pending: false,
+    getVoices: () => voices,
+    speak(u) {
+      spoken.push(u);
+      queue.push(u);
+      synth.speaking = true;
+    },
+    cancel() {
+      const q = queue;
+      queue = [];
+      synth.speaking = false;
+      for (const u of q) if (u.onerror) u.onerror({ error: "interrupted" });
+    },
+    finish() {
+      const u = queue.shift();
+      synth.speaking = queue.length > 0;
+      if (u && u.onend) u.onend({});
+    },
+  });
+  window.speechSynthesis = synth;
+  window.SpeechSynthesisUtterance = class {
+    constructor(text) {
+      Object.assign(this, { text, voice: null, lang: "", rate: 1, onend: null, onerror: null });
+    }
+  };
+  return { synth, spoken };
+}
+
+// Lets pending promises and zero-delay timers run.
+export const settle = (window) => new Promise((r) => window.setTimeout(r, 0));

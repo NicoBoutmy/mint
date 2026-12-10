@@ -3,6 +3,7 @@
 Run: python3 tools/check_contrast.py   (exits non-zero on failure)
 Body text must reach 7:1 (AAA); muted text and links 4.5:1 (AA);
 the accent (progress bar, focus ring, selection) 3:1 (non-text, AA).
+Text and links on the Listen highlight (hl) are held to the same levels.
 """
 import os, re, sys
 
@@ -25,7 +26,9 @@ def ratio(a, b):
     return (hi + 0.05) / (lo + 0.05)
 
 CHECKS = [("text", "bg", 7.0), ("muted", "bg", 4.5), ("link", "bg", 4.5), ("accent", "bg", 3.0),
-          ("text", "surface", 7.0), ("muted", "surface", 4.5), ("accent", "surface", 3.0)]
+          ("text", "surface", 7.0), ("muted", "surface", 4.5), ("link", "surface", 4.5), ("accent", "surface", 3.0),
+          # hl: the paragraph being read aloud (Listen), text and links on it.
+          ("text", "hl", 7.0), ("link", "hl", 4.5)]
 
 ok = True
 for theme in ("light", "sepia", "gray", "dark"):

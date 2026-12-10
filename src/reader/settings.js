@@ -42,15 +42,49 @@
     { id: "loose", label: "Loose", value: "1.85" },
   ];
 
+  // Listen: reading speeds, as speechSynthesis rates.
+  const RATES = [
+    { id: "0.75", label: "0.75×", value: 0.75 },
+    { id: "1", label: "1×", value: 1 },
+    { id: "1.25", label: "1.25×", value: 1.25 },
+    { id: "1.5", label: "1.5×", value: 1.5 },
+    { id: "1.75", label: "1.75×", value: 1.75 },
+    { id: "2", label: "2×", value: 2 },
+  ];
+
+  // Remembered voice per language: { en: "Ava (Premium)", fr: "Amélie" }.
+  // Keys are primary language codes, values are voiceURIs (opaque strings).
+  const VOICE_LANG = /^[a-z]{2,3}$/;
+  const VOICE_ID_MAX = 200;
+  const VOICES_MAX = 40;
+
   const DEFAULTS = {
     fontSize: 20,
     theme: "light",
     font: "georgia",
     width: "medium",
     spacing: "normal",
+    listenRate: "1",
+    listenHighlight: true,
+    listenVoices: {},
+    listenTipSeen: false,
   };
 
   const ids = (list) => list.map((x) => x.id);
+
+  function validateVoices(raw) {
+    const out = {};
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+    let n = 0;
+    for (const key of Object.keys(raw)) {
+      if (n >= VOICES_MAX) break;
+      const v = raw[key];
+      if (!VOICE_LANG.test(key) || typeof v !== "string" || !v || v.length > VOICE_ID_MAX) continue;
+      out[key] = v;
+      n++;
+    }
+    return out;
+  }
 
   function validate(raw) {
     const s = { ...DEFAULTS };
@@ -63,6 +97,10 @@
     if (ids(FONTS).includes(raw.font)) s.font = raw.font;
     if (ids(WIDTHS).includes(raw.width)) s.width = raw.width;
     if (ids(SPACINGS).includes(raw.spacing)) s.spacing = raw.spacing;
+    if (ids(RATES).includes(String(raw.listenRate))) s.listenRate = String(raw.listenRate);
+    if (typeof raw.listenHighlight === "boolean") s.listenHighlight = raw.listenHighlight;
+    s.listenVoices = validateVoices(raw.listenVoices);
+    if (typeof raw.listenTipSeen === "boolean") s.listenTipSeen = raw.listenTipSeen;
     return s;
   }
 
@@ -99,6 +137,7 @@
     FONTS,
     WIDTHS,
     SPACINGS,
+    RATES,
     DEFAULTS,
     validate,
     load,
