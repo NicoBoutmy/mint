@@ -569,6 +569,7 @@
       highlight: state.settings.listenHighlight,
       forceScroll: false,
       starting: false,
+      ended: false,
     };
     state.listen = L;
     L.ready = prepareListen(L).catch(() => {});
@@ -683,7 +684,9 @@
       return;
     }
     hideNotice();
-    const from = L.status === "paused" ? L.player.index : firstVisibleItem(L);
+    // Paused: continue. Finished: start over. Otherwise: where the user is.
+    const from = L.status === "paused" ? L.player.index : L.ended ? 0 : firstVisibleItem(L);
+    L.ended = false;
     L.following = true;
     L.forceScroll = true;
     state.backBtn.hidden = true;
@@ -703,6 +706,7 @@
   function onListenState(L, st) {
     if (!state || state.listen !== L) return;
     L.status = st === "playing" ? "playing" : st === "paused" ? "paused" : "idle";
+    if (st === "ended") L.ended = true;
     const btn = state.listenBtn;
     const label = L.status === "playing" ? "Pause (P)" : "Listen (P)";
     btn.dataset.playing = L.status === "playing" ? "true" : "false";
@@ -756,7 +760,8 @@
 
   // The user scrolled by hand while listening: stop following the voice
   // until they ask to go back.
-  function onManualScroll() {
+  function onManualScroll(e) {
+    if (e && e.composedPath && e.composedPath().includes(state.pop.popover)) return; // scrolling the Aa panel
     const L = state && state.listen;
     if (!L || L.status === "idle" || !state.settings.listenHighlight || !L.following) return;
     L.following = false;

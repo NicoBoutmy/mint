@@ -60,7 +60,10 @@ test("prefers Premium, then Enhanced, then standard, then older voices", () => {
 
 test("matches the language, prefers the region, and hides novelty voices", () => {
   const { SP } = setup();
-  deepEqual(SP.voicesFor(VOICES, "en-GB").map((v) => v.name), ["Samantha", "Daniel"]); // default first
+  // The user's region first, then the page's, then the system default.
+  deepEqual(SP.voicesFor(VOICES, "en-GB").map((v) => v.name), ["Daniel", "Samantha"]);
+  deepEqual(SP.voicesFor(VOICES, "en-GB", "US").map((v) => v.name), ["Samantha", "Daniel"]);
+  deepEqual(SP.voicesFor(VOICES, "en").map((v) => v.name), ["Samantha", "Daniel"]);
   assert.equal(SP.voicesFor([voice("Daniel", "en-GB"), voice("Moira", "en-IE")], "en-GB")[0].name, "Daniel");
   assert.equal(SP.voicesFor([voice("Moira", "en-IE"), voice("Daniel", "en-GB")], "en", "GB")[0].name, "Daniel");
   deepEqual(SP.voicesFor(VOICES, "fr").map((v) => v.name), ["Thomas"]);
@@ -101,6 +104,8 @@ test("speakLocal refuses any voice that isn't local, before anything is spoken",
   assert.equal(spoken.length, 1);
 });
 
+const wait = (window, ms) => new Promise((r) => window.setTimeout(r, ms));
+
 function player(window, SP, n = 3) {
   const fake = installFakeSpeech(window);
   const log = [];
@@ -137,25 +142,55 @@ test("pause, then play, repeats the sentence that was cut off; stale events are 
   deepEqual(log, ["playing", "item 0", "item 1", "paused", "playing", "item 1"]);
 });
 
-test("changing speed or voice while playing restarts the current sentence", () => {
+test("changing speed or voice while playing restarts the current sentence, after a short gap", async () => {
   const { window, SP } = setup();
   const { spoken, p } = player(window, SP);
   p.play(1);
   p.setRate(1.5);
+  assert.equal(spoken.length, 1, "not in the same tick as the cancel");
+  await wait(window, 100);
   assert.equal(spoken.at(-1).text, "Sentence 1.");
   assert.equal(spoken.at(-1).rate, 1.5);
   p.setVoice(VOICES[1]);
+  await wait(window, 100);
   assert.equal(spoken.at(-1).voice.name, "Daniel");
   assert.equal(spoken.length, 3);
 });
 
-test("an engine error stops the player; a cancel does not count as one", () => {
+test("a restart that is overtaken by a pause never speaks", async () => {
+  const { window, SP } = setup();
+  const { spoken, p } = player(window, SP);
+  p.play(0);
+  p.setRate(2);
+  p.pause();
+  await wait(window, 100);
+  assert.equal(spoken.length, 1);
+  assert.equal(p.playing, false);
+});
+
+test("an engine error stops the player; an interruption from outside pauses it", async () => {
   const { window, SP } = setup();
   const { spoken, p, log } = player(window, SP);
   p.play(0);
   spoken[0].onerror({ error: "synthesis-failed" });
   assert.equal(p.playing, false);
   assert.equal(log.at(-1), "error");
+  p.play(1);
+  await wait(window, 100);
+  spoken[1].onerror({ error: "interrupted" }); // the page called speechSynthesis.cancel()
+  assert.equal(p.playing, false);
+  assert.equal(log.at(-1), "paused");
+  p.play();
+  await wait(window, 100);
+  assert.equal(spoken.at(-1).text, "Sentence 1.", "resumes the interrupted sentence");
+});
+
+test("a refreshed voice list with the same voice doesn't restart the sentence", () => {
+  const { window, SP } = setup();
+  const { spoken, p } = player(window, SP);
+  p.play(0);
+  p.setVoice({ ...VOICES[0] }); // new object, same voiceURI
+  assert.equal(spoken.length, 1);
 });
 
 test("the player refuses to start without a local voice", () => {

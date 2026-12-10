@@ -116,6 +116,49 @@ test("scrolling by hand stops following; Back to current paragraph resumes it", 
   assert.equal(q(".cr-back-reading").hidden, true);
 });
 
+// jsdom has no layout: pretend the reader is scrolled to "What it means now".
+function scrollToLastSection(window, q) {
+  q(".cr-root").scrollTop = 2000;
+  const shown = (el) => el.closest("h2") && el.textContent === "What it means now";
+  let past = true;
+  for (const el of q(".cr-article").querySelectorAll("h1, h2, p")) {
+    if (shown(el)) past = false;
+    const top = past ? -400 : 200;
+    el.getBoundingClientRect = () => ({ top, bottom: top + 100 });
+  }
+}
+
+test("play starts at the first paragraph on screen", async () => {
+  const { window, q, spoken } = await reader();
+  scrollToLastSection(window, q);
+  q(".cr-listen").click();
+  await settle(window);
+  assert.equal(spoken[0].text, "What it means now");
+});
+
+test("after the article ends, the next play starts over from the title", async () => {
+  const { window, q, synth, spoken } = await reader();
+  q(".cr-listen").click();
+  await settle(window);
+  while (synth.speaking) synth.finish();
+  assert.equal(q(".cr-listen").getAttribute("aria-label"), "Listen (P)");
+  assert.equal(q(".cr-reading"), null, "no highlight left after the end");
+  scrollToLastSection(window, q); // follow-along left the view near the end
+  const before = spoken.length;
+  q(".cr-listen").click();
+  await settle(window);
+  assert.equal(spoken[before].text, "Why the Humble Paperback Changed Reading");
+});
+
+test("scrolling inside the Aa panel doesn't stop following", async () => {
+  const { window, q } = await reader();
+  q(".cr-listen").click();
+  await settle(window);
+  q(".cr-aa").click();
+  q(".cr-popover").dispatchEvent(new window.WheelEvent("wheel", { bubbles: true, composed: true }));
+  assert.equal(q(".cr-back-reading").hidden, true);
+});
+
 test("closing the reader stops the voice", async () => {
   const { window, q, synth } = await reader();
   q(".cr-listen").click();

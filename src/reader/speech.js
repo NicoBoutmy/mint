@@ -197,15 +197,16 @@
   }
 
   // Local voices for `lang`, best first: Premium, Enhanced, standard, older;
-  // then the system default; then the preferred region; then by name.
+  // then the preferred region (the user's, else the page's); then the system
+  // default; then by name.
   function voicesFor(voices, lang, preferredRegion) {
     const want = primary(lang);
-    const reg = region(lang) || preferredRegion || "";
+    const reg = preferredRegion || region(lang) || "";
     const list = Array.from(voices || []).filter((v) => isLocal(v) && primary(v.lang) === want && !isNovelty(v));
     return list.sort((a, b) =>
       quality(b) - quality(a) ||
-      Number(Boolean(b.default)) - Number(Boolean(a.default)) ||
       Number(region(b.lang) === reg) - Number(region(a.lang) === reg) ||
+      Number(Boolean(b.default)) - Number(Boolean(a.default)) ||
       String(a.name).localeCompare(String(b.name)));
   }
 
@@ -244,6 +245,8 @@
   // Plays `items` one utterance at a time. Pausing cancels and remembers the
   // item, because speechSynthesis.pause()/resume() are unreliable in Chrome.
   // Each start bumps `gen`, so events from cancelled utterances are ignored.
+  const CANCEL_GAP_MS = 60;
+
   function createPlayer({ items, onItem = () => {}, onState = () => {} }) {
     let index = 0;
     let gen = 0;
@@ -252,18 +255,29 @@
     let rate = 1;
     let current = null; // keeps the utterance alive until it ends (Chrome can drop it otherwise)
 
-    // Cancels only when something is queued or speaking: cancel() right
-    // before speak() can swallow the new utterance on some platforms.
+    // Returns whether something had to be cancelled.
     function halt() {
       gen++;
       const s = synth();
-      if (s && (current || s.speaking || s.pending)) s.cancel();
+      const busy = Boolean(s && (current || s.speaking || s.pending));
+      if (busy) s.cancel();
       current = null;
+      return busy;
     }
 
+    // speak() in the same tick as cancel() is sometimes swallowed by Chrome
+    // (seen on macOS: the new utterance never starts), so after a cancel the
+    // next one waits a moment. A newer start or a pause makes it stale.
     function speakFrom(i) {
-      halt();
+      const cancelled = halt();
       const my = gen;
+      if (!cancelled) return start(i, my);
+      setTimeout(() => {
+        if (my === gen) start(i, my);
+      }, CANCEL_GAP_MS);
+    }
+
+    function start(i, my) {
       if (i >= items.length) {
         playing = false;
         index = 0;
@@ -286,11 +300,12 @@
         speakFrom(i + 1);
       };
       u.onerror = (e) => {
-        if (my !== gen) return;
-        if (e && (e.error === "interrupted" || e.error === "canceled")) return;
+        if (my !== gen) return; // cancelled by MINT itself
         playing = false;
         current = null;
-        onState("error", e && e.error);
+        // Interrupted from outside (the page, another tab): treat as paused.
+        if (e && (e.error === "interrupted" || e.error === "canceled")) onState("paused");
+        else onState("error", e && e.error);
       };
       onItem(i);
     }
@@ -318,9 +333,11 @@
         if (playing) speakFrom(index); // restart the current sentence at the new speed
       },
       setVoice(v) {
-        if (v === voice) return;
+        // The voice list can be refreshed with new objects for the same
+        // voices: only a different voice restarts the sentence.
+        const same = v === voice || Boolean(v && voice && v.voiceURI === voice.voiceURI);
         voice = v;
-        if (playing) speakFrom(index);
+        if (playing && !same) speakFrom(index);
       },
       get playing() { return playing; },
       get index() { return index; },

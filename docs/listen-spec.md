@@ -1,6 +1,6 @@
 # Listen: read the article aloud
 
-Status: in progress on `feature/listen`. Target release: 1.2.0.
+Status: built on `feature/listen`, not yet released. Target release: 1.2.0.
 
 ## Goal
 
@@ -33,13 +33,18 @@ is a preference, not a requirement. One language per article.
 
 ## Voice choice
 
-When the user hasn't chosen a voice for the language, MINT picks, among local
+When the user hasn't chosen a voice for the language, MINT ranks the local
 voices for that language:
 
-1. names containing "(Premium)", then "(Enhanced)";
-2. then the system default voice;
-3. then a voice in the page's or browser's region;
-4. then any local voice for the language.
+1. quality: names containing "(Premium)", then "(Enhanced)", then standard
+   voices, then older robotic ones (Fred, Kathy, the "Eloquence" voices such
+   as Eddy or Flo);
+2. then the user's region (from the browser language), else the page's
+   (`en-GB`): a UK reader on a stock Mac gets Daniel rather than Samantha;
+3. then the system default voice;
+4. then by name.
+
+macOS sound-effect voices (Bubbles, Zarvox, Bad News…) are never offered.
 
 A voice the user picks is remembered **per language** (`en` → Ava, `fr` →
 Amélie). A remembered voice that is no longer installed falls back to the
@@ -61,6 +66,8 @@ rule above.
   top). Pause, then play, continues from the same sentence. When the article
   ends, the next play starts over.
 - Changing speed or voice while playing restarts the current sentence.
+- If something outside MINT stops the speech (the page, another tab), the
+  player shows as paused.
 - Closing the reader, or leaving the page, stops the speech.
 
 ## Highlight and follow-along
@@ -103,6 +110,9 @@ sentences are split again at commas or spaces.
   not `speechSynthesis.pause()`, which is unreliable in Chrome. Every start
   gets a new generation number so that events from cancelled utterances are
   ignored.
+- After a `cancel()`, the next `speak()` waits 60 ms. Speaking in the same
+  tick sometimes never started in Chromium on macOS (1 run in 3 when
+  changing speed mid-sentence); with the gap, 6 runs in 6 worked.
 - The module tolerates a missing `speechSynthesis`, a missing `chrome.i18n`
   and an empty voice list (headless browsers).
 - Settings: `listenRate`, `listenHighlight`, `listenVoices` (language →
@@ -116,11 +126,19 @@ sentences are split again at commas or spaces.
 - Word-by-word highlighting.
 - A browser-level play/pause shortcut that works outside the reader.
 
+## Verified
+
+- `chrome.i18n.detectLanguage` works from the injected reader script in the
+  real extension (e2e test).
+- In headless Chromium on macOS (muted): voices load, a local voice is
+  chosen, play/pause/resume, speed and voice change mid-sentence, and closing
+  the reader stops the speech.
+
 ## To verify by hand
 
 - On macOS with a Premium voice installed: Chrome lists it with "(Premium)"
-  in its name, and MINT picks it by default.
-- `chrome.i18n.detectLanguage` works from the injected reader script in the
-  real extension.
-- Listening on macOS and Windows: start, pause, resume, speed change,
-  follow-along, close while speaking.
+  in its name, and MINT picks it by default. Not yet tested: no Premium or
+  Enhanced voice was installed on the development Mac.
+- Listening for real in Chrome (not Chromium) on macOS and Windows,
+  including follow-along while scrolling and the "Back to current paragraph"
+  button.
