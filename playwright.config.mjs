@@ -6,7 +6,7 @@ export default defineConfig({
   testDir: "test/e2e",
   timeout: 30_000,
   // No automatic retries: a retry can hide a flaky test. If this test ever
-  // fails intermittently, CI-NOTES.md records the cause and the fix chosen.
+  // fails intermittently, find and fix the cause rather than adding retries.
   retries: 0,
   workers: 1, // one browser with one extension; nothing to parallelise
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",

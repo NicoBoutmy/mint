@@ -1,6 +1,6 @@
 # Security scan with Trivy: known vulnerabilities in dependencies, leaked
 # secrets, and misconfigurations. Results go to the repo's Security tab
-# (Code scanning). See CI-NOTES.md, Phase 2e.
+# (Code scanning).
 name: Security scan
 
 on:

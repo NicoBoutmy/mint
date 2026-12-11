@@ -1,5 +1,5 @@
 # CI: lint, validate, test and package the extension on every pull request
-# and every push to main. See CI-NOTES.md for what each part does and why.
+# and every push to main.
 name: CI
 
 on:

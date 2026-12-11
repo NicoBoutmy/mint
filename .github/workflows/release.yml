@@ -1,6 +1,6 @@
 # Release: pushing a version tag (e.g. v1.0.3) builds the extension zip and
 # attaches it to a GitHub release. No Chrome Web Store upload: that stays a
-# manual step. See CI-NOTES.md, Phase 3.
+# manual step.
 name: Release
 
 on:

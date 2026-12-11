@@ -4,7 +4,7 @@
 #
 # Main is always fully checked. Pull requests skip the expensive steps when
 # every changed file is a top-level Markdown document (README.md,
-# CI-NOTES.md...). Not vendor/README.md: it holds the Readability hash that
+# CLAUDE.md...). Not vendor/README.md: it holds the Readability hash that
 # the validate step checks. Needs a checkout with fetch-depth 2: on pull
 # requests HEAD is GitHub's test merge into main, so HEAD^1..HEAD is exactly
 # what the pull request changes.
