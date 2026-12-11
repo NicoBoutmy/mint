@@ -19,7 +19,7 @@ npm test                                        # unit tests (node:test + jsdom)
 npm run test:e2e                                # Playwright, real Chromium with the extension loaded (npx playwright install chromium first)
 ```
 
-CI (`.github/workflows/`) runs the same commands on every pull request and push to `main`; see `CI-NOTES.md`. Actions are pinned to full commit SHAs with the version in a comment, and every workflow sets minimal `permissions:`. Never use `pull_request_target`.
+CI (`.github/workflows/`) runs the same commands on every pull request and push to `main`; comments in each workflow explain what each step does and why. Actions are pinned to full commit SHAs with the version in a comment, and every workflow sets minimal `permissions:`. Never use `pull_request_target`.
 
 ## Repository rules and releases
 
