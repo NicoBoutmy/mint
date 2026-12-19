@@ -193,6 +193,9 @@
 
   const ICON_PLAY = '<svg class="cr-ic-play" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3.6 2.1v9.8a.6.6 0 0 0 .92.5l7.7-4.9a.6.6 0 0 0 0-1L4.52 1.6a.6.6 0 0 0-.92.5z" fill="currentColor"/></svg>';
   const ICON_PAUSE = '<svg class="cr-ic-pause" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><rect x="2.8" y="2" width="3" height="10" rx=".8" fill="currentColor"/><rect x="8.2" y="2" width="3" height="10" rx=".8" fill="currentColor"/></svg>';
+  const ICON_PREV = '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><rect x="2" y="2" width="2" height="10" rx=".7" fill="currentColor"/><path d="M12 2.6v8.8a.6.6 0 0 1-.92.5L5 7.5a.6.6 0 0 1 0-1l6.08-4.4a.6.6 0 0 1 .92.5z" fill="currentColor"/></svg>';
+  const ICON_NEXT = '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><rect x="10" y="2" width="2" height="10" rx=".7" fill="currentColor"/><path d="M2 2.6v8.8a.6.6 0 0 0 .92.5L9 7.5a.6.6 0 0 0 0-1L2.92 2.1a.6.6 0 0 0-.92.5z" fill="currentColor"/></svg>';
+  const ICON_STOP = '<svg width="12" height="12" viewBox="0 0 14 14" aria-hidden="true"><rect x="2.5" y="2.5" width="9" height="9" rx="1.2" fill="currentColor"/></svg>';
 
   function buildToolbar(withSettings) {
     const close = el("button", {
@@ -226,6 +229,21 @@
     }
     items.push(close);
     return { toolbar: el("div", { class: "cr-toolbar" }, items), close, aa, listen };
+  }
+
+  // Shown in the dock while Listen is playing or paused.
+  function buildPlayerBar() {
+    const btn = (cls, label, icons) =>
+      el("button", { class: `cr-btn cr-icon-btn ${cls}`, type: "button", "aria-label": label, title: label }, icons);
+    const prev = btn("cr-prev", "Previous paragraph (\u2190)", svg(ICON_PREV));
+    const play = btn("cr-player-play", "Pause (P)", [svg(ICON_PLAY), svg(ICON_PAUSE)]);
+    const next = btn("cr-next", "Next paragraph (\u2192)", svg(ICON_NEXT));
+    // Plain text, not a live region: announcing it would talk over the voice.
+    const pos = el("span", { class: "cr-player-pos" });
+    const stop = btn("cr-player-stop", "Stop listening", svg(ICON_STOP));
+    const bar = el("div", { class: "cr-player", role: "group", "aria-label": "Listen controls", hidden: true },
+      [prev, play, next, pos, stop]);
+    return { bar, prev, play, next, pos, stop };
   }
 
   function radioGroup(className, label, options, current, render) {
@@ -572,6 +590,7 @@
       ended: false,
     };
     state.listen = L;
+    state.fromHere = setupFromHere(L);
     L.ready = prepareListen(L).catch(() => {});
     state.cleanups.push(() => {
       if (L.player) L.player.stop();
@@ -666,6 +685,15 @@
       L.player.pause();
       return;
     }
+    // Paused: continue. Finished: start over. Otherwise: where the user is.
+    await startListen((l) => (l.status === "paused" ? l.player.index : l.ended ? 0 : firstVisibleItem(l)));
+  }
+
+  // `pick(L)` gives the item to start from; it runs once the items exist.
+  // scroll: false when the user pointed at the paragraph (it's on screen).
+  async function startListen(pick, { scroll = true } = {}) {
+    const L = state && state.listen;
+    if (!L) return;
     if (!SP.available()) {
       showNotice("This browser can't read pages aloud.");
       return;
@@ -684,14 +712,52 @@
       return;
     }
     hideNotice();
-    // Paused: continue. Finished: start over. Otherwise: where the user is.
-    const from = L.status === "paused" ? L.player.index : L.ended ? 0 : firstVisibleItem(L);
+    const from = pick(L);
     L.ended = false;
     L.following = true;
-    L.forceScroll = true;
+    L.forceScroll = scroll;
     state.backBtn.hidden = true;
     L.player.play(from);
     maybeShowTip(L);
+  }
+
+  // Moves the reading position to `pick(L)`. Idle: starts there. Paused:
+  // moves there and stays paused, unless `play` (the margin button).
+  function seekListen(pick, { play = false, scroll = true } = {}) {
+    const L = state && state.listen;
+    if (!L) return;
+    if (L.status === "idle" || !L.player) {
+      startListen(pick, { scroll });
+      return;
+    }
+    const target = pick(L);
+    if (target < 0) return;
+    L.following = true;
+    L.forceScroll = scroll;
+    state.backBtn.hidden = true;
+    L.player.seek(target);
+    L.forceScroll = false;
+    if (play && L.status === "paused") L.player.play();
+  }
+
+  // dir -1: previous paragraph (or the start of this one), +1: next.
+  function skipParagraph(dir) {
+    const L = state && state.listen;
+    if (!L || L.status === "idle" || !L.player) return;
+    const i = L.player.index;
+    if (dir < 0 && i === 0) return;
+    const target = dir < 0 ? SP.previousParagraph(L.items, i) : SP.nextParagraph(L.items, i);
+    if (target < 0) return;
+    seekListen(() => target);
+  }
+
+  function stopListen() {
+    const L = state && state.listen;
+    if (L && L.player) L.player.stop();
+  }
+
+  function firstItemOfBlock(L, b) {
+    return L.items.findIndex((it) => it.block === b);
   }
 
   // Start where the reader is looking: the title at the top of the article,
@@ -707,11 +773,9 @@
     if (!state || state.listen !== L) return;
     L.status = st === "playing" ? "playing" : st === "paused" ? "paused" : "idle";
     if (st === "ended") L.ended = true;
-    const btn = state.listenBtn;
-    const label = L.status === "playing" ? "Pause (P)" : "Listen (P)";
-    btn.dataset.playing = L.status === "playing" ? "true" : "false";
-    btn.setAttribute("aria-label", label);
-    btn.title = label;
+    if (st === "stopped") L.ended = false; // the next play starts where the reader is
+    syncPlayButtons(L);
+    showPlayer(L.status !== "idle");
     if (L.status === "idle") {
       setReading(L, -1);
       L.following = true;
@@ -720,8 +784,36 @@
     if (st === "error") showNotice("MINT couldn't play this voice. Try another one in Aa → Listen.");
   }
 
+  function syncPlayButtons(L) {
+    const label = L.status === "playing" ? "Pause (P)" : "Listen (P)";
+    for (const btn of [state.listenBtn, state.player.play]) {
+      btn.dataset.playing = L.status === "playing" ? "true" : "false";
+      btn.setAttribute("aria-label", label);
+      btn.title = label;
+    }
+  }
+
+  function showPlayer(on) {
+    const P = state.player;
+    if (P.bar.hidden === !on) return;
+    // Hiding the bar under the focus would leave the keys with nowhere to go.
+    if (!on && P.bar.contains(state.shadow.activeElement)) state.root.focus({ preventScroll: true });
+    P.bar.hidden = !on;
+    state.root.dataset.player = on ? "on" : "off";
+  }
+
+  // The counter and the ends of the range. Not `disabled`: a focused button
+  // that becomes disabled swallows key presses in Chrome.
+  function updatePlayerPosition(L, i) {
+    const P = state.player;
+    P.pos.textContent = `\u00b6 ${L.items[i].block + 1} of ${L.blocks.length}`;
+    P.prev.setAttribute("aria-disabled", i === 0 ? "true" : "false");
+    P.next.setAttribute("aria-disabled", SP.nextParagraph(L.items, i) < 0 ? "true" : "false");
+  }
+
   function onListenItem(L, i) {
     if (!state || state.listen !== L) return;
+    updatePlayerPosition(L, i); // before the early return: Previous changes sentence by sentence
     const b = L.items[i].block;
     if (b === L.blockIndex && !L.forceScroll) return;
     setReading(L, b);
@@ -774,6 +866,110 @@
     state.backBtn.hidden = true;
     scrollToReading(L, true);
     state.root.focus({ preventScroll: true });
+  }
+
+  // ← / → while Listen is playing or paused, with the same guards as P.
+  function listenNavKey(e) {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return 0;
+    const L = state.listen;
+    if (!L || L.status === "idle") return 0;
+    if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.repeat || e.isComposing) return 0;
+    const active = state.shadow.activeElement;
+    if (active && (active.matches("input, select, textarea, [contenteditable]") || active.closest(".cr-popover"))) return 0;
+    return e.key === "ArrowLeft" ? -1 : 1;
+  }
+
+  // "Read from here": one shared button that sits in the margin of the
+  // paragraph under the pointer (or the one tapped).
+  const FROM_HERE_SIZE = 28;
+  const FROM_HERE_GAP = 8;
+  const FROM_HERE_TIGHT = 22; // narrow windows: fits the gap between paragraphs
+
+  function setupFromHere(L) {
+    const art = state.articleEl;
+    const btn = el("button", {
+      class: "cr-from-here", type: "button", tabindex: "-1", hidden: true,
+      "aria-label": "Read from here", title: "Read from here",
+    }, svg(ICON_PLAY));
+    art.append(btn);
+    const blockOf = new WeakMap(L.blocks.map((b, i) => [b.el, i]));
+    let target = -1;
+    let timer = 0;
+
+    // Walk up to a block Listen reads: closest() could stop on a wrapper
+    // (an <li> whose text is all in child <p>s) that isn't one.
+    const blockFor = (node) => {
+      for (let n = node; n && n !== art; n = n.parentElement) {
+        if (blockOf.has(n)) return blockOf.get(n);
+      }
+      return -1;
+    };
+    const hide = () => {
+      clearTimeout(timer);
+      btn.hidden = true;
+      target = -1;
+    };
+    // A short delay, so the pointer can cross from the text to the margin.
+    const hideSoon = () => {
+      clearTimeout(timer);
+      timer = setTimeout(hide, 300);
+    };
+    const show = (b) => {
+      clearTimeout(timer);
+      target = b;
+      const blockEl = L.blocks[b].el;
+      const a = art.getBoundingClientRect();
+      const r = blockEl.getBoundingClientRect();
+      const dirEl = blockEl.closest("[dir]");
+      const rtl = Boolean(dirEl && dirEl.getAttribute("dir").toLowerCase() === "rtl");
+      const vw = state.root.clientWidth || window.innerWidth;
+      const room = rtl ? vw - r.right : r.left;
+      let x, y;
+      if (room >= FROM_HERE_SIZE + FROM_HERE_GAP + 2) {
+        // In the margin, level with the first line.
+        x = rtl ? r.right + FROM_HERE_GAP : r.left - FROM_HERE_GAP - FROM_HERE_SIZE;
+        const lh = parseFloat(window.getComputedStyle(blockEl).lineHeight);
+        y = r.top + (lh > FROM_HERE_SIZE ? (lh - FROM_HERE_SIZE) / 2 : 0);
+        delete btn.dataset.tight;
+      } else {
+        // Narrow window, no margin: smaller, in the gap above the block.
+        x = rtl ? r.right - FROM_HERE_TIGHT : r.left;
+        y = r.top - FROM_HERE_TIGHT;
+        btn.dataset.tight = "";
+      }
+      btn.style.left = `${x - a.left}px`;
+      btn.style.top = `${y - a.top}px`;
+      btn.dataset.side = rtl ? "right" : "left";
+      btn.hidden = false;
+    };
+
+    art.addEventListener("pointerover", (e) => {
+      if (e.composedPath().includes(btn)) {
+        clearTimeout(timer);
+        return;
+      }
+      const b = blockFor(e.target);
+      if (b < 0) hideSoon();
+      else if (b !== target || btn.hidden) show(b);
+      else clearTimeout(timer);
+    });
+    // A touch pointer "leaves" as soon as the finger lifts: keep the button.
+    art.addEventListener("pointerleave", (e) => {
+      if (e.pointerType !== "touch") hideSoon();
+    });
+    // A click would focus the button, which then hides: keep focus on the
+    // reader so arrows, Space and P go on working.
+    btn.addEventListener("mousedown", (e) => e.preventDefault());
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const b = target;
+      if (b < 0) return;
+      if (state.shadow.activeElement === btn) state.root.focus({ preventScroll: true });
+      hide();
+      seekListen((l) => firstItemOfBlock(l, b), { play: true, scroll: false });
+    });
+    state.cleanups.push(() => clearTimeout(timer));
+    return btn;
   }
 
   function isListenKey(e) {
@@ -883,11 +1079,16 @@
       // Live region exists from the start so screen readers announce notices.
       state.notice = el("div", { class: "cr-notice", role: "status", hidden: true });
       state.backBtn = el("button", { class: "cr-btn cr-back-reading", type: "button", hidden: true, text: "Back to current paragraph" });
-      const dock = el("div", { class: "cr-dock" }, [state.notice, state.backBtn]);
+      state.player = buildPlayerBar();
+      const dock = el("div", { class: "cr-dock" }, [state.notice, state.backBtn, state.player.bar]);
       root.setAttribute("aria-label", `Reader view: ${state.articleEl.querySelector(".cr-title").textContent}`);
       root.append(state.progress, toolbar, state.pop.popover, state.articleEl, dock);
 
       listen.addEventListener("click", () => toggleListen());
+      state.player.play.addEventListener("click", () => toggleListen());
+      state.player.prev.addEventListener("click", () => skipParagraph(-1));
+      state.player.next.addEventListener("click", () => skipParagraph(1));
+      state.player.stop.addEventListener("click", stopListen);
       state.pop.voice.addEventListener("change", onVoiceChange);
       state.backBtn.addEventListener("click", onBackToReading);
       root.addEventListener("wheel", onManualScroll, { passive: true });
@@ -944,6 +1145,10 @@
         e.preventDefault();
         e.stopImmediatePropagation();
         toggleListen();
+      } else if (state.listen && listenNavKey(e)) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        skipParagraph(listenNavKey(e));
       }
     };
     window.addEventListener("keydown", onKey, true);

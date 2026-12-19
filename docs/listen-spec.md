@@ -1,6 +1,7 @@
 # Listen: read the article aloud
 
-Status: built on `feature/listen`, not yet released. Target release: 1.2.0.
+Status: released in 1.2.0. Paragraph navigation (player bar, ← / →, Read
+from here) built on `feature/listen-navigation`, target release 1.3.0.
 
 ## Goal
 
@@ -65,6 +66,35 @@ rule above.
 - Play starts at the first paragraph visible on screen (the title if at the
   top). Pause, then play, continues from the same sentence. When the article
   ends, the next play starts over.
+- **Player bar** (1.3.0), at the bottom of the reader while Listen is
+  playing or paused, hidden when idle (before the first play, after Stop,
+  after the end): previous paragraph, play/pause, next paragraph, the
+  position ("¶ 4 of 23", not announced, so it never talks over the voice)
+  and Stop. While it is shown, the article gets more room at the bottom.
+  - Previous restarts the current paragraph when past its first sentence,
+    otherwise goes to the previous paragraph. It is unavailable on the very
+    first sentence; Next is unavailable on the last paragraph. Both use
+    `aria-disabled`, not `disabled`, so focus is never swallowed.
+  - Stop returns to idle; the next play starts at the first visible
+    paragraph. If the bar hides while it has focus, focus returns to the
+    reader.
+- **← / →** skip to the previous / next paragraph while Listen is playing or
+  paused, with the same guards as P (no modifiers, no key repeat, not in a
+  field, select or the Aa panel). When idle they do nothing. `[` and `]`
+  were rejected: they need AltGr on many layouts.
+- **Seeking**: while playing, reading jumps there (after the usual gap);
+  while paused, the position, highlight and counter move and the player
+  stays paused. Skipping turns following back on and hides "Back to current
+  paragraph".
+- **Read from here**: a ▶ in the margin (inline-start side, so the right for
+  right-to-left articles) of the read block under the mouse, or the block
+  tapped. It plays from that block when idle or paused and jumps there when
+  playing. Captions, code and tables get none. It is not in the Tab order;
+  keyboard users have ← / → and "first visible". Clicking it never takes
+  focus away from the reader. In a window too narrow for a margin, a
+  smaller ▶ sits in the gap just above the block instead.
+- The position is kept only while the reader is open: nothing about the page
+  is stored.
 - Changing speed or voice while playing restarts the current sentence.
 - If something outside MINT stops the speech (the page, another tab), the
   player shows as paused.
@@ -110,7 +140,9 @@ sentences are split again at commas or spaces.
   not `speechSynthesis.pause()`, which is unreliable in Chrome. Every start
   gets a new generation number so that events from cancelled utterances are
   ignored.
-- After a `cancel()`, the next `speak()` waits 60 ms. Speaking in the same
+- After a `cancel()`, the next `speak()` waits 60 ms, also when a second
+  start comes inside those 60 ms (quick skips) and there is nothing left to
+  cancel. Speaking in the same
   tick sometimes never started in Chromium on macOS (1 run in 3 when
   changing speed mid-sentence); with the gap, 6 runs in 6 worked.
 - The module tolerates a missing `speechSynthesis`, a missing `chrome.i18n`
@@ -142,3 +174,6 @@ sentences are split again at commas or spaces.
 - Listening for real in Chrome (not Chromium) on macOS and Windows,
   including follow-along while scrolling and the "Back to current paragraph"
   button.
+- Paragraph navigation in real Chrome: quick → presses give one voice and
+  the highlight follows; ← mid-paragraph restarts it; "Read from here" in a
+  window under 560 px wide sits above the paragraph without covering text.
