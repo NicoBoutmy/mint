@@ -127,7 +127,7 @@ test("the player reads items in order and starts over after the end", () => {
   assert.equal(p.index, 0);
 });
 
-test("pause, then play, repeats the sentence that was cut off; stale events are ignored", () => {
+test("pause, then play, repeats the sentence that was cut off; stale events are ignored", async () => {
   const { window, SP } = setup();
   const { synth, spoken, p, log } = player(window, SP);
   p.play(0);
@@ -136,6 +136,7 @@ test("pause, then play, repeats the sentence that was cut off; stale events are 
   p.pause();
   assert.equal(synth.speaking, false);
   p.play();
+  await wait(window, 100); // the gap after a cancel applies here too
   assert.equal(spoken[2].text, "Sentence 1.");
   cutOff.onend({}); // a late event from the cancelled utterance
   assert.equal(spoken.length, 3, "nothing extra was spoken");
@@ -200,4 +201,83 @@ test("the player refuses to start without a local voice", () => {
   p.play(0);
   assert.equal(spoken.length, 0);
   assert.equal(log.at(-1), "error");
+});
+
+// Items for three blocks: 0 has two sentences, 1 has three, 2 has one.
+const PARAS = [0, 0, 1, 1, 1, 2].map((block, i) => ({ block, text: `Sentence ${i}.` }));
+
+test("paragraph helpers: previous restarts the paragraph first, next stops at the last one", () => {
+  const { SP } = setup();
+  assert.equal(SP.blockStart(PARAS, 4), 2);
+  assert.equal(SP.blockStart(PARAS, 2), 2);
+  assert.equal(SP.blockStart(PARAS, 0), 0);
+  assert.equal(SP.previousParagraph(PARAS, 4), 2, "mid-paragraph: back to its start");
+  assert.equal(SP.previousParagraph(PARAS, 2), 0, "at its start: the previous paragraph");
+  assert.equal(SP.previousParagraph(PARAS, 1), 0);
+  assert.equal(SP.previousParagraph(PARAS, 0), 0);
+  assert.equal(SP.nextParagraph(PARAS, 0), 2);
+  assert.equal(SP.nextParagraph(PARAS, 3), 5);
+  assert.equal(SP.nextParagraph(PARAS, 5), -1, "no paragraph after the last one");
+});
+
+function paraPlayer(window, SP) {
+  const fake = installFakeSpeech(window);
+  const log = [];
+  const p = SP.createPlayer({ items: PARAS, onItem: (i) => log.push(`item ${i}`), onState: (s) => log.push(s) });
+  p.setVoice(VOICES[0]);
+  return { ...fake, p, log };
+}
+
+test("seek while playing cancels, then speaks the target with a local voice after the gap", async () => {
+  const { window, SP } = setup();
+  const { synth, spoken, p, log } = paraPlayer(window, SP);
+  p.play(0);
+  const old = spoken[0];
+  p.seek(2);
+  assert.equal(p.index, 2);
+  assert.equal(log.at(-1), "item 2", "the UI hears about it at once");
+  assert.equal(spoken.length, 1, "not in the same tick as the cancel");
+  await wait(window, 100);
+  assert.equal(spoken.at(-1).text, "Sentence 2.");
+  assert.equal(spoken.at(-1).voice.localService, true);
+  old.onend({}); // late event from the cancelled utterance
+  assert.equal(spoken.length, 2);
+  synth.finish();
+  assert.equal(spoken.at(-1).text, "Sentence 3.");
+});
+
+test("seek while paused moves without speaking; play then reads from there", async () => {
+  const { window, SP } = setup();
+  const { spoken, p, log } = paraPlayer(window, SP);
+  p.play(0);
+  p.pause();
+  p.seek(5);
+  assert.equal(spoken.length, 1);
+  assert.equal(p.playing, false);
+  assert.equal(p.index, 5);
+  assert.equal(log.at(-1), "item 5");
+  p.play();
+  await wait(window, 100);
+  assert.equal(spoken.at(-1).text, "Sentence 5.");
+});
+
+test("several quick seeks speak only the last target", async () => {
+  const { window, SP } = setup();
+  const { spoken, p } = paraPlayer(window, SP);
+  p.play(0);
+  p.seek(2);
+  p.seek(5);
+  p.seek(3);
+  await wait(window, 100);
+  assert.deepEqual(spoken.map((u) => u.text), ["Sentence 0.", "Sentence 3."]);
+});
+
+test("stop reports it, so the UI can go back to idle", () => {
+  const { window, SP } = setup();
+  const { p, log } = paraPlayer(window, SP);
+  p.play(3);
+  p.stop();
+  assert.equal(log.at(-1), "stopped");
+  assert.equal(p.index, 0);
+  assert.equal(p.playing, false);
 });

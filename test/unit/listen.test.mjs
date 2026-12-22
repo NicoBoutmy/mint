@@ -187,3 +187,244 @@ test("pages that aren't articles have no Listen button", async () => {
   const shadow = await openReader(window);
   assert.equal(shadow.querySelector(".cr-listen"), null);
 });
+
+// ---------------------------------------------------------------- navigation
+
+const gap = (window) => new Promise((r) => window.setTimeout(r, 100)); // the cancel gap
+const reading = (q) => q(".cr-reading");
+const paras = (q) => Array.from(q(".cr-content").querySelectorAll("p"));
+
+test("the player bar shows while playing or paused, and Stop hides it and returns focus", async () => {
+  const { window, q, shadow, synth, spoken } = await reader();
+  const bar = q(".cr-player");
+  assert.equal(bar.hidden, true, "hidden before the first play");
+  q(".cr-listen").click();
+  await settle(window);
+  assert.equal(bar.hidden, false);
+  assert.equal(q(".cr-player-play").getAttribute("aria-label"), "Pause (P)");
+  q(".cr-player-play").click();
+  assert.equal(bar.hidden, false, "still there while paused");
+  assert.equal(q(".cr-listen").getAttribute("aria-label"), "Listen (P)");
+
+  q(".cr-player-stop").focus();
+  q(".cr-player-stop").click();
+  assert.equal(bar.hidden, true);
+  assert.equal(reading(q), null);
+  assert.equal(shadow.activeElement, q(".cr-root"), "focus isn't lost with the bar");
+  assert.equal(synth.speaking, false);
+
+  scrollToLastSection(window, q);
+  const before = spoken.length;
+  q(".cr-listen").click();
+  await settle(window);
+  await gap(window);
+  assert.equal(spoken[before].text, "What it means now", "after Stop, play starts where the reader is");
+});
+
+test("the bar hides at the end of the article", async () => {
+  const { window, q, synth } = await reader();
+  q(".cr-listen").click();
+  await settle(window);
+  while (synth.speaking) synth.finish();
+  assert.equal(q(".cr-player").hidden, true);
+});
+
+test("next and previous move the highlight and the counter, with buttons and arrow keys", async () => {
+  const { window, q, key, spoken } = await reader();
+  q(".cr-listen").click();
+  await settle(window);
+  assert.ok(q(".cr-title").classList.contains("cr-reading"));
+  assert.match(q(".cr-player-pos").textContent, /^¶ 1 of \d+$/);
+  assert.equal(q(".cr-prev").getAttribute("aria-disabled"), "true");
+  q(".cr-prev").click(); // no-op at the start
+  assert.ok(q(".cr-title").classList.contains("cr-reading"));
+
+  q(".cr-next").click();
+  const [p1, p2] = paras(q);
+  assert.equal(reading(q), p1, "the highlight moves at once");
+  assert.match(q(".cr-player-pos").textContent, /^¶ 2 of /);
+  assert.equal(q(".cr-prev").getAttribute("aria-disabled"), "false");
+  key({ key: "ArrowRight" });
+  assert.equal(reading(q), p2);
+  await gap(window);
+  assert.match(spoken.at(-1).text, /^Cheap editions had existed/);
+  key({ key: "ArrowLeft" }); // at the start of p2: previous paragraph
+  assert.equal(reading(q), p1);
+  key({ key: "ArrowLeft" });
+  assert.ok(q(".cr-title").classList.contains("cr-reading"));
+});
+
+test("previous in the middle of a paragraph restarts it; pressed again, goes back one", async () => {
+  const { window, q, key, synth, spoken } = await reader();
+  q(".cr-listen").click();
+  await settle(window);
+  synth.finish(); // first sentence of the first paragraph
+  synth.finish(); // its second sentence
+  const [p1] = paras(q);
+  assert.equal(reading(q), p1);
+  key({ key: "ArrowLeft" });
+  await gap(window);
+  assert.match(spoken.at(-1).text, /^For most of the history/, "restarts the paragraph");
+  assert.equal(reading(q), p1);
+  key({ key: "ArrowLeft" });
+  assert.ok(q(".cr-title").classList.contains("cr-reading"));
+});
+
+test("Previous becomes available once the reading moves past the very first sentence", async () => {
+  const { window, q, synth } = await reader();
+  q(".cr-listen").click();
+  await settle(window);
+  assert.equal(q(".cr-prev").getAttribute("aria-disabled"), "true");
+  synth.finish();
+  assert.equal(q(".cr-prev").getAttribute("aria-disabled"), "false");
+});
+
+test("Next is unavailable on the last paragraph", async () => {
+  const { window, q, synth } = await reader();
+  q(".cr-listen").click();
+  await settle(window);
+  let guard = 500;
+  while (q(".cr-next").getAttribute("aria-disabled") !== "true" && guard--) synth.finish();
+  const [n, of] = q(".cr-player-pos").textContent.match(/\d+/g);
+  assert.equal(n, of, "on the last paragraph");
+  const last = reading(q);
+  q(".cr-next").click();
+  assert.equal(reading(q), last);
+});
+
+test("arrow keys do nothing when idle, with modifiers, or with focus in the Aa panel", async () => {
+  const { window, q, key, spoken } = await reader();
+  key({ key: "ArrowRight" });
+  await settle(window);
+  assert.equal(spoken.length, 0, "idle: arrows are left alone");
+  q(".cr-listen").click();
+  await settle(window);
+  key({ key: "ArrowRight", shiftKey: true });
+  key({ key: "ArrowRight", altKey: true });
+  key({ key: "ArrowRight", repeat: true });
+  assert.ok(q(".cr-title").classList.contains("cr-reading"));
+  q(".cr-aa").click();
+  q("#cr-voice").focus();
+  key({ key: "ArrowRight" });
+  q('.cr-rates [data-value="1"]').focus();
+  key({ key: "ArrowRight" });
+  assert.ok(q(".cr-title").classList.contains("cr-reading"));
+});
+
+test("skipping after scrolling by hand follows the voice again", async () => {
+  const { window, q } = await reader();
+  q(".cr-listen").click();
+  await settle(window);
+  q(".cr-root").dispatchEvent(new window.WheelEvent("wheel"));
+  assert.equal(q(".cr-back-reading").hidden, false);
+  q(".cr-next").click();
+  assert.equal(q(".cr-back-reading").hidden, true);
+});
+
+// ---------------------------------------------------------------- read from here
+
+const hover = (window, node) =>
+  node.dispatchEvent(new window.MouseEvent("pointerover", { bubbles: true, composed: true }));
+
+test("hovering a paragraph shows Read from here; clicking it starts there", async () => {
+  const { window, q, spoken } = await reader();
+  const btn = q(".cr-from-here");
+  assert.equal(btn.hidden, true);
+  const p2 = paras(q)[1];
+  hover(window, p2);
+  assert.equal(btn.hidden, false);
+  assert.equal(btn.getAttribute("aria-label"), "Read from here");
+  btn.click();
+  await settle(window);
+  assert.match(spoken[0].text, /^Cheap editions had existed/);
+  assert.equal(reading(q), p2);
+  assert.equal(q(".cr-player").hidden, false);
+});
+
+test("Read from here jumps while playing, and plays from there while paused", async () => {
+  const { window, q, spoken } = await reader();
+  q(".cr-listen").click();
+  await settle(window);
+  const ps = paras(q);
+  hover(window, ps[3]);
+  q(".cr-from-here").click();
+  assert.equal(reading(q), ps[3]);
+  await gap(window);
+  assert.equal(spoken.at(-1).text.slice(0, 20), ps[3].textContent.slice(0, 20));
+
+  q(".cr-player-play").click(); // pause
+  hover(window, ps[0]);
+  q(".cr-from-here").click();
+  await gap(window);
+  assert.equal(q(".cr-listen").getAttribute("aria-label"), "Pause (P)", "playing again");
+  assert.match(spoken.at(-1).text, /^For most of the history/);
+});
+
+test("Read from here isn't offered on captions; inside a list item it targets the paragraph", async () => {
+  const window = loadFixture("fixture-article.html");
+  // A list item whose text sits in a child paragraph.
+  const extra = window.document.createElement("ul");
+  extra.innerHTML = "<li><p>A list item paragraph that MINT reads once.</p></li>";
+  window.document.querySelector("blockquote").after(extra);
+  installFakeSpeech(window);
+  const shadow = await openReader(window);
+  await settle(window);
+  const q = (sel) => shadow.querySelector(sel);
+  const btn = q(".cr-from-here");
+  const cap = q("figcaption");
+  if (cap) {
+    hover(window, cap);
+    assert.equal(btn.hidden, true, "captions aren't read, so no button");
+  }
+  const li = Array.from(q(".cr-content").querySelectorAll("li")).find((x) => /list item paragraph/.test(x.textContent));
+  assert.ok(li, "the list item survived extraction");
+  const p = li.querySelector("p");
+  let placedOn = null;
+  p.getBoundingClientRect = () => { placedOn = "p"; return { top: 0, bottom: 20, left: 100, right: 500 }; };
+  li.getBoundingClientRect = () => { placedOn = "li"; return { top: 0, bottom: 20, left: 80, right: 500 }; };
+  hover(window, p);
+  assert.equal(btn.hidden, false);
+  assert.equal(placedOn, "p");
+});
+
+test("in a right-to-left article, Read from here sits on the right", async () => {
+  const { window, q } = await reader();
+  q(".cr-article").setAttribute("dir", "rtl");
+  hover(window, paras(q)[0]);
+  assert.equal(q(".cr-from-here").dataset.side, "right");
+  q(".cr-article").removeAttribute("dir");
+  hover(window, paras(q)[1]);
+  assert.equal(q(".cr-from-here").dataset.side, "left");
+});
+
+test("closing the reader takes the player bar and Read from here with it", async () => {
+  const { window, q, shadow } = await reader();
+  q(".cr-listen").click();
+  await settle(window);
+  q(".cr-close").click();
+  assert.equal(window.document.querySelector("[data-mint]"), null);
+  assert.equal(shadow.host.isConnected, false);
+});
+
+test("in a narrow window, Read from here moves above the paragraph instead of covering it", async () => {
+  const { window, q } = await reader();
+  const p = paras(q)[1];
+  p.getBoundingClientRect = () => ({ top: 300, bottom: 400, left: 18, right: 380 });
+  q(".cr-article").getBoundingClientRect = () => ({ top: 0, bottom: 2000, left: 0, right: 400 });
+  hover(window, p);
+  const btn = q(".cr-from-here");
+  assert.equal(btn.hidden, false);
+  assert.ok("tight" in btn.dataset);
+  assert.equal(btn.style.left, "18px");
+  assert.equal(btn.style.top, "278px");
+});
+
+test("clicking Read from here leaves focus on the reader", async () => {
+  const { window, q, shadow } = await reader();
+  hover(window, paras(q)[1]);
+  const btn = q(".cr-from-here");
+  btn.focus(); // what a real mouse click would do
+  btn.click();
+  assert.equal(btn.hidden, true);
+  assert.equal(shadow.activeElement, q(".cr-root"));
+});

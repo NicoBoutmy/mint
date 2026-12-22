@@ -38,6 +38,7 @@ Press the play button, or P, and MINT reads the article aloud.
 • Choose any voice installed on your computer; MINT remembers your choice for each language
 • Picks a voice in the article's language automatically
 • Highlights the paragraph being read and scrolls along with it (you can switch this off)
+• Skip to the previous or next paragraph, or start from any paragraph you point at
 • Uses only voices installed on your computer, so the text never leaves it. Tip for Mac users: the free Premium and Enhanced voices in System Settings sound far more natural.
 
 SMALL TOUCHES

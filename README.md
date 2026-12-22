@@ -40,6 +40,8 @@ Reader view can't run on the browser's own pages (`chrome://`, `edge://`, `brave
 MINT can read the article aloud with the voices installed on your computer.
 
 - Press the play button or **P** to start and pause. Listening starts at the first paragraph on screen.
+- To start somewhere else, point at a paragraph and click the **▶** that appears in its margin.
+- While listening, a player bar at the bottom skips to the previous or next paragraph (or press **←** / **→**), shows where you are, and stops. Previous restarts the current paragraph first, like a music player.
 - In **Aa → Listen**: speed (0.75× to 2×), voice, and **Highlight while reading**. With highlighting on, the paragraph being read is tinted and the view scrolls along with it. If you scroll by hand, MINT stops following until you click **Back to current paragraph**.
 - MINT detects the article's language and picks the best installed voice for it. A voice you choose is remembered for that language.
 - Only voices installed on your computer are used. Chrome's online "Google" voices send the text to Google, so MINT never uses them.

@@ -150,7 +150,14 @@ test("Listen reads aloud with a local voice, or says why it can't", async () => 
         const detected = await chrome.i18n.detectLanguage(shadow.querySelector(".cr-content").textContent);
         shadow.querySelector(".cr-listen").click();
         await new Promise((r) => setTimeout(r, 2000));
+        // → skips to the next paragraph (only acts while Listen is active).
+        const readingText = () => (shadow.querySelector(".cr-reading") || {}).textContent || null;
+        const before = readingText();
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+        await new Promise((r) => setTimeout(r, 300));
+        const after = readingText();
         const out = {
+          skip: { before, after, bar: !shadow.querySelector(".cr-player").hidden },
           detected: detected.languages[0] && detected.languages[0].language,
           label: shadow.querySelector(".cr-listen").getAttribute("aria-label"),
           notice: shadow.querySelector(".cr-notice").textContent,
@@ -171,6 +178,9 @@ test("Listen reads aloud with a local voice, or says why it can't", async () => 
     expect(result.spoken[0].text).toBe("Why the Humble Paperback Changed Reading");
     expect(result.spoken.every((s) => s.local === true)).toBe(true);
     expect(result.label).toBe("Pause (P)");
+    expect(result.skip.bar).toBe(true);
+    expect(result.skip.after).not.toBeNull();
+    expect(result.skip.after).not.toBe(result.skip.before);
   } else {
     // Headless Linux in CI usually has no voices at all.
     expect(result.notice).toMatch(/voice/);

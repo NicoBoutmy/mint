@@ -86,6 +86,32 @@
     return items;
   }
 
+  // ---------------------------------------------------------------- paragraphs
+
+  // The first item of the block (paragraph, heading…) that item i belongs to.
+  function blockStart(items, i) {
+    if (!items[i]) return 0;
+    const b = items[i].block;
+    while (i > 0 && items[i - 1].block === b) i--;
+    return i;
+  }
+
+  // The first item of the next block, or -1 when i is in the last block.
+  function nextParagraph(items, i) {
+    if (!items[i]) return -1;
+    const b = items[i].block;
+    for (let j = i + 1; j < items.length; j++) if (items[j].block !== b) return j;
+    return -1;
+  }
+
+  // Like a music player: past the first sentence, back to the start of this
+  // paragraph; on its first sentence, the start of the previous one.
+  function previousParagraph(items, i) {
+    const start = blockStart(items, i);
+    if (i > start) return start;
+    return start > 0 ? blockStart(items, start - 1) : 0;
+  }
+
   // ---------------------------------------------------------------- language
 
   // Old or alternative codes some detectors and voices still use.
@@ -254,13 +280,17 @@
     let voice = null;
     let rate = 1;
     let current = null; // keeps the utterance alive until it ends (Chrome can drop it otherwise)
+    let cancelledAt = -Infinity;
 
     // Returns whether something had to be cancelled.
     function halt() {
       gen++;
       const s = synth();
       const busy = Boolean(s && (current || s.speaking || s.pending));
-      if (busy) s.cancel();
+      if (busy) {
+        s.cancel();
+        cancelledAt = Date.now();
+      }
       current = null;
       return busy;
     }
@@ -268,8 +298,10 @@
     // speak() in the same tick as cancel() is sometimes swallowed by Chrome
     // (seen on macOS: the new utterance never starts), so after a cancel the
     // next one waits a moment. A newer start or a pause makes it stale.
+    // A second start inside the gap (quick skips) finds nothing left to
+    // cancel, but the engine still needs the gap from the first cancel.
     function speakFrom(i) {
-      const cancelled = halt();
+      const cancelled = halt() || Date.now() - cancelledAt < CANCEL_GAP_MS;
       const my = gen;
       if (!cancelled) return start(i, my);
       setTimeout(() => {
@@ -326,6 +358,16 @@
         playing = false;
         index = 0;
         halt();
+        onState("stopped");
+      },
+      // Moves to item i. The UI hears about it at once (onItem), even though
+      // speaking resumes only after the cancel gap. Paused: just moves.
+      seek(i) {
+        if (!items.length) return;
+        i = Math.max(0, Math.min(items.length - 1, Math.trunc(Number(i)) || 0));
+        index = i;
+        onItem(i);
+        if (playing) speakFrom(i);
       },
       setRate(r) {
         if (r === rate) return;
@@ -351,6 +393,9 @@
     collectBlocks,
     chunk,
     buildItems,
+    blockStart,
+    nextParagraph,
+    previousParagraph,
     primary,
     region,
     detectLanguage,
