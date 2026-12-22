@@ -1,7 +1,7 @@
 # Listen: read the article aloud
 
 Status: released in 1.2.0. Paragraph navigation (player bar, ← / →, Read
-from here) built on `feature/listen-navigation`, target release 1.3.0.
+from here) added in 1.3.0.
 
 ## Goal
 
