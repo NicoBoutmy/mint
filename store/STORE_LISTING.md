@@ -66,7 +66,7 @@ Free, with no paid tier. Article extraction uses Mozilla's open-source Readabili
 
 **Graphic assets** (capture them as described in `store/SCREENSHOTS.md`, into `store/assets/`):
 - Store icon: `icons/icon128.png` (128×128)
-- Screenshots (1280×800): `screenshot-1.png`, `screenshot-2-controls.png`, `screenshot-3-dark.png`, `screenshot-4-sepia.png`, `screenshot-5-not-article.png`
+- Screenshots (1280×800): `screenshot-1.png`, `screenshot-2-controls.png`, `screenshot-3-dark.png`, `screenshot-4-sepia.png`, `screenshot-5-listen.png`
 - Small promo tile (440×280): `promo-small-440x280.png`
 
 **Official URL / homepage:** optional, leave blank or link the project repo.
